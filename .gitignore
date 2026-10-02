@@ -24,6 +24,7 @@ coverage.xml
 *.swp
 .agents/
 doc/
+docs/plans/
 
 .DS_Store
 Thumbs.db
