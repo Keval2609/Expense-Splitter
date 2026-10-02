@@ -56,6 +56,26 @@ def test_add_group_member(client: TestClient):
     data = get_resp.json()
     assert len(data["members"]) == 2
 
+def test_group_idor_prevention(client: TestClient):
+    token1 = get_auth_token(client, 5) # Group creator
+    token2 = get_auth_token(client, 6) # Unauthorized user
+    
+    # User 5 creates a group
+    group_resp = client.post(
+        "/api/groups",
+        json={"name": "Secret Group"},
+        headers={"Authorization": f"Bearer {token1}"}
+    )
+    group_id = group_resp.json()["id"]
+    
+    # User 6 tries to get the group
+    get_resp = client.get(
+        f"/api/groups/{group_id}",
+        headers={"Authorization": f"Bearer {token2}"}
+    )
+    # Should be forbidden
+    assert get_resp.status_code == 403
+
 def test_get_user_groups(client: TestClient):
     token = get_auth_token(client, 4)
     client.post("/api/groups", json={"name": "Group A"}, headers={"Authorization": f"Bearer {token}"})
