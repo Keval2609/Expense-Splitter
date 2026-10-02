@@ -1,5 +1,28 @@
 # Expense Splitter
 
+A Splitwise-style backend built with FastAPI, designed to track shared expenses, compute minimum transfers, and maintain a robust financial ledger.
+
+## Getting Started
+
+To run the application locally using Docker:
+
+1. Copy the example environment file:
+   ```bash
+   cp .env.example .env
+   ```
+2. Build and start the containers:
+   ```bash
+   docker compose up -d --build
+   ```
+3. The API will be available at `http://localhost:8000`. You can verify the service is running by hitting the health checks:
+   - `GET /health` (Liveness)
+   - `GET /ready` (Readiness, checks DB connection)
+
+## Documentation
+
+- **Entity Relationship Diagram (ERD):** [docs/erd.md](docs/erd.md)
+- **Product Requirements Document (PRD):** [docs/PRD.md](docs/PRD.md)
+
 ## System Invariants
 
 These invariants define the core correctness of the financial and authorization logic of the system. They must be maintained at all times and verified through automated tests.

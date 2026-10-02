@@ -23,7 +23,6 @@ coverage.xml
 .vscode/
 *.swp
 .agents/
-
 .DS_Store
 Thumbs.db
 
