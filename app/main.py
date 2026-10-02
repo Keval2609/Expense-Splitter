@@ -1,11 +1,13 @@
 from fastapi import FastAPI, Depends
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from .db import get_db
+from app.api.endpoints import users
 
 app = FastAPI(title="Expense Splitter API")
+
+app.include_router(users.router, prefix="/api/users", tags=["users"])
 
 @app.get("/")
 async def root():
