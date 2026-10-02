@@ -28,3 +28,30 @@ def test_split_by_weights_zero_weight():
     # 0 weight means they get nothing
     result = _split_by_weights(100, {1: 2, 2: 0})
     assert result == {1: 100, 2: 0}
+
+def test_equal_split():
+    result = split(100, SplitType.EQUAL, [1, 2, 3])
+    assert result == {1: 34, 2: 33, 3: 33}
+
+def test_equal_split_validation():
+    with pytest.raises(ValueError, match="at least 1"):
+        split(100, SplitType.EQUAL, [])
+    with pytest.raises(ValueError, match="duplicate"):
+        split(100, SplitType.EQUAL, [1, 1])
+
+def test_percentage_split():
+    # 33.33%, 33.33%, 33.34% -> basis points 3333, 3333, 3334
+    result = split(1000, SplitType.PERCENTAGE, {1: 3333, 2: 3333, 3: 3334})
+    assert result == {1: 333, 2: 333, 3: 334}
+
+def test_percentage_split_validation():
+    with pytest.raises(ValueError, match="sum to 10000"):
+        split(1000, SplitType.PERCENTAGE, {1: 5000})
+
+def test_shares_split():
+    result = split(1000, SplitType.SHARES, {1: 1, 2: 3})
+    assert result == {1: 250, 2: 750}
+
+def test_shares_split_validation():
+    with pytest.raises(ValueError, match="positive integer"):
+        split(1000, SplitType.SHARES, {1: 0})

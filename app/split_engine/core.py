@@ -7,7 +7,29 @@ def split(total: int, split_type: SplitType, spec: dict[int, int] | list[int]) -
         if sum(spec.values()) != total:
             raise ValueError("Exact amounts must sum to the total")
         return spec
-    
+        
+    elif split_type == SplitType.EQUAL:
+        if not isinstance(spec, list) or len(spec) < 1:
+            raise ValueError("Equal split requires a list of at least 1 participant")
+        if len(set(spec)) != len(spec):
+            raise ValueError("Participants must not have duplicates")
+        weights = {u: 1 for u in spec}
+        return _split_by_weights(total, weights)
+        
+    elif split_type == SplitType.PERCENTAGE:
+        if not isinstance(spec, dict):
+            raise ValueError("Percentage split requires a dictionary")
+        if sum(spec.values()) != 10000:
+            raise ValueError("Percentage basis points must sum to 10000")
+        return _split_by_weights(total, spec)
+        
+    elif split_type == SplitType.SHARES:
+        if not isinstance(spec, dict):
+            raise ValueError("Shares split requires a dictionary")
+        if any(w <= 0 for w in spec.values()):
+            raise ValueError("Shares must be positive integers")
+        return _split_by_weights(total, spec)
+        
     raise NotImplementedError(f"Split type {split_type} not implemented")
 
 def _split_by_weights(total: int, weights: dict[int, int]) -> dict[int, int]:
