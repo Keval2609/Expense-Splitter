@@ -8,3 +8,6 @@ def test_models_exist():
     assert "users" in tables
     assert "groups" in tables
     assert "group_members" in tables
+    assert "expenses" in tables
+    assert "expense_splits" in tables
+    assert "settlements" in tables
