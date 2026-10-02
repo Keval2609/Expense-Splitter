@@ -1,4 +1,5 @@
 from sqlalchemy import Column, BigInteger, String, DateTime, ForeignKey, CheckConstraint, UniqueConstraint, Index, text
+from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.db import Base
 
@@ -17,6 +18,8 @@ class Expense(Base):
     request_hash = Column(String, nullable=False)
     created_by = Column(BigInteger, ForeignKey("users.id"))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    splits = relationship("ExpenseSplit", backref="expense", cascade="all, delete-orphan")
 
     __table_args__ = (
         CheckConstraint("amount_minor > 0", name="chk_amount_minor_positive"),
