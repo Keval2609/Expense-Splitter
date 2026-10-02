@@ -1,0 +1,67 @@
+import pytest
+from fastapi.testclient import TestClient
+
+def get_auth_token(client: TestClient, idx: int = 1):
+    # Register and login helper
+    username = f"user{idx}@example.com"
+    client.post(
+        "/api/users/register",
+        json={"display_name": f"User {idx}", "email": username, "password": "password123"}
+    )
+    resp = client.post("/api/users/login", data={"username": username, "password": "password123"})
+    return resp.json()["access_token"]
+
+def test_create_group(client: TestClient):
+    token = get_auth_token(client, 1)
+    
+    response = client.post(
+        "/api/groups",
+        json={"name": "Trip to Paris"},
+        headers={"Authorization": f"Bearer {token}"}
+    )
+    
+    assert response.status_code == 201
+    data = response.json()
+    assert data["name"] == "Trip to Paris"
+    assert "id" in data
+    assert len(data["members"]) == 1
+    assert data["members"][0]["role"] == "admin"
+
+def test_add_group_member(client: TestClient):
+    token1 = get_auth_token(client, 2)
+    token2 = get_auth_token(client, 3)
+    
+    # User 2 creates a group
+    group_resp = client.post(
+        "/api/groups",
+        json={"name": "Dinner"},
+        headers={"Authorization": f"Bearer {token1}"}
+    )
+    group_id = group_resp.json()["id"]
+    
+    # User 2 adds User 3
+    add_resp = client.post(
+        f"/api/groups/{group_id}/members",
+        json={"email": "user3@example.com"},
+        headers={"Authorization": f"Bearer {token1}"}
+    )
+    assert add_resp.status_code == 201
+    
+    # User 3 tries to get the group
+    get_resp = client.get(
+        f"/api/groups/{group_id}",
+        headers={"Authorization": f"Bearer {token2}"}
+    )
+    assert get_resp.status_code == 200
+    data = get_resp.json()
+    assert len(data["members"]) == 2
+
+def test_get_user_groups(client: TestClient):
+    token = get_auth_token(client, 4)
+    client.post("/api/groups", json={"name": "Group A"}, headers={"Authorization": f"Bearer {token}"})
+    client.post("/api/groups", json={"name": "Group B"}, headers={"Authorization": f"Bearer {token}"})
+    
+    response = client.get("/api/groups", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) == 2

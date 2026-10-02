@@ -3,11 +3,12 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .db import get_db
-from app.api.endpoints import users
+from app.api.endpoints import users, groups
 
 app = FastAPI(title="Expense Splitter API")
 
 app.include_router(users.router, prefix="/api/users", tags=["users"])
+app.include_router(groups.router, prefix="/api/groups", tags=["groups"])
 
 @app.get("/")
 async def root():
