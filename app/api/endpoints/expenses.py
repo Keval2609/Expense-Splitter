@@ -1,4 +1,5 @@
 import hashlib
+import uuid
 import json
 from fastapi import APIRouter, Depends, HTTPException, status, Header, Response
 from sqlalchemy.orm import Session, joinedload
@@ -95,4 +96,171 @@ def create_expense(
     # Eager load splits for response
     new_expense = db.query(Expense).options(joinedload(Expense.splits)).filter(Expense.id == new_expense.id).first()
     
+    return new_expense
+
+@router.delete("/{group_id}/expenses/{expense_id}", response_model=ExpenseResponse)
+def delete_expense(
+    group_id: int,
+    expense_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    original = db.query(Expense).options(joinedload(Expense.splits)).filter(
+        Expense.id == expense_id, Expense.group_id == group_id
+    ).first()
+    if not original:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+        
+    if original.kind == 'reversal':
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot reverse a reversal")
+        
+    already_reversed = db.query(Expense).filter(Expense.reverses_id == expense_id).first()
+    if already_reversed:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="ALREADY_REVERSED")
+        
+    request_hash_payload = f"reversal_{original.id}_{uuid.uuid4()}"
+    request_hash = hashlib.sha256(request_hash_payload.encode()).hexdigest()
+    
+    reversal = Expense(
+        group_id=group_id,
+        payer_id=original.payer_id,
+        amount_minor=original.amount_minor,
+        kind='reversal',
+        split_type=original.split_type,
+        description=f"Reversal of {original.description}",
+        reverses_id=original.id,
+        idempotency_key=f"reversal_{original.idempotency_key}_{uuid.uuid4()}",
+        request_hash=request_hash,
+        created_by=current_user.id
+    )
+    
+    try:
+        with db.begin_nested():
+            db.add(reversal)
+            db.flush()
+            
+            for split_record in original.splits:
+                db.add(ExpenseSplit(
+                    expense_id=reversal.id,
+                    user_id=split_record.user_id,
+                    share_minor=split_record.share_minor
+                ))
+    except IntegrityError:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="ALREADY_REVERSED")
+        
+    db.commit()
+    db.refresh(reversal)
+    
+    reversal = db.query(Expense).options(joinedload(Expense.splits)).filter(Expense.id == reversal.id).first()
+    return reversal
+
+@router.put("/{group_id}/expenses/{expense_id}", response_model=ExpenseResponse)
+def edit_expense(
+    group_id: int,
+    expense_id: int,
+    expense_in: ExpenseCreate,
+    idempotency_key: str = Header(..., alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    original = db.query(Expense).options(joinedload(Expense.splits)).filter(
+        Expense.id == expense_id, Expense.group_id == group_id
+    ).first()
+    if not original:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+        
+    if original.kind == 'reversal':
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot edit a reversal")
+        
+    already_reversed = db.query(Expense).filter(Expense.reverses_id == expense_id).first()
+    if already_reversed:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="ALREADY_REVERSED")
+
+    # Verify payer is a member
+    payer_member = db.query(GroupMember).filter(
+        GroupMember.group_id == group_id, GroupMember.user_id == expense_in.payer_id
+    ).first()
+    if not payer_member:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Payer is not a member of the group")
+
+    # Calculate splits
+    try:
+        split_amounts = split(expense_in.amount_minor, expense_in.split_type, expense_in.spec)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    # Verify all participants are members
+    participant_ids = list(split_amounts.keys())
+    members = db.query(GroupMember).filter(
+        GroupMember.group_id == group_id,
+        GroupMember.user_id.in_(participant_ids)
+    ).all()
+    if len(members) != len(participant_ids):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="One or more participants are not members of the group")
+
+    request_hash = hashlib.sha256(json.dumps(expense_in.model_dump(), sort_keys=True).encode()).hexdigest()
+
+    reversal_hash_payload = f"reversal_{original.id}_{uuid.uuid4()}"
+    reversal_hash = hashlib.sha256(reversal_hash_payload.encode()).hexdigest()
+
+    reversal = Expense(
+        group_id=group_id,
+        payer_id=original.payer_id,
+        amount_minor=original.amount_minor,
+        kind='reversal',
+        split_type=original.split_type,
+        description=f"Reversal of {original.description}",
+        reverses_id=original.id,
+        idempotency_key=f"reversal_{original.idempotency_key}_{uuid.uuid4()}",
+        request_hash=reversal_hash,
+        created_by=current_user.id
+    )
+
+    new_expense = Expense(
+        group_id=group_id,
+        payer_id=expense_in.payer_id,
+        amount_minor=expense_in.amount_minor,
+        kind='expense',
+        split_type=expense_in.split_type,
+        description=expense_in.description,
+        idempotency_key=idempotency_key,
+        request_hash=request_hash,
+        created_by=current_user.id
+    )
+
+    try:
+        with db.begin_nested():
+            # Add reversal
+            db.add(reversal)
+            db.flush()
+            for split_record in original.splits:
+                db.add(ExpenseSplit(
+                    expense_id=reversal.id,
+                    user_id=split_record.user_id,
+                    share_minor=split_record.share_minor
+                ))
+            
+            # Add new expense
+            db.add(new_expense)
+            db.flush()
+            for user_id, share in split_amounts.items():
+                if share > 0:
+                    db.add(ExpenseSplit(
+                        expense_id=new_expense.id,
+                        user_id=user_id,
+                        share_minor=share
+                    ))
+    except IntegrityError:
+        db.rollback()
+        existing_new = db.query(Expense).options(joinedload(Expense.splits)).filter(
+            Expense.group_id == group_id, Expense.idempotency_key == idempotency_key
+        ).first()
+        if existing_new:
+            return existing_new
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="ALREADY_REVERSED or Conflict")
+
+    db.commit()
+    db.refresh(new_expense)
+    
+    new_expense = db.query(Expense).options(joinedload(Expense.splits)).filter(Expense.id == new_expense.id).first()
     return new_expense

@@ -26,6 +26,7 @@ class ExpenseResponse(BaseModel):
     kind: str
     split_type: SplitType
     description: Optional[str] = None
+    reverses_id: Optional[int] = None
     idempotency_key: str
     created_by: int
     created_at: datetime
