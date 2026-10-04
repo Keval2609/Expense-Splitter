@@ -1,7 +1,8 @@
 import hashlib
 import uuid
 import json
-from fastapi import APIRouter, Depends, HTTPException, status, Header, Response
+from typing import List
+from fastapi import APIRouter, Depends, Query, HTTPException, status, Header, Response
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.exc import IntegrityError
 
@@ -13,6 +14,23 @@ from app.models.user import User
 from app.split_engine.core import split
 
 router = APIRouter()
+
+@router.get("/{group_id}/expenses", response_model=List[ExpenseResponse])
+def list_expenses(
+    group_id: int,
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    member = db.query(GroupMember).filter_by(group_id=group_id, user_id=current_user.id).first()
+    if not member:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not a member")
+        
+    expenses = db.query(Expense).options(joinedload(Expense.splits)).filter_by(group_id=group_id).order_by(Expense.created_at.desc()).offset(offset).limit(limit).all()
+    
+    return expenses
+
 
 @router.post("/{group_id}/expenses", response_model=ExpenseResponse, status_code=status.HTTP_201_CREATED)
 def create_expense(
