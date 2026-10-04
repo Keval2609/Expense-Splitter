@@ -4,8 +4,10 @@ from sqlalchemy.orm import Session
 
 from .db import get_db
 from app.api.endpoints import users, groups, expenses, settlements, balances, simplify
+from app.errors import SplitterError, api_error_handler
 
 app = FastAPI(title="Expense Splitter API")
+app.add_exception_handler(SplitterError, api_error_handler)
 
 app.include_router(users.router, prefix="/api/users", tags=["users"])
 app.include_router(groups.router, prefix="/api/groups", tags=["groups"])
