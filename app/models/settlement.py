@@ -17,5 +17,5 @@ class Settlement(Base):
         CheckConstraint("amount_minor > 0", name="chk_settlement_amount_positive"),
         CheckConstraint("from_user != to_user", name="chk_from_user_not_to_user"),
         UniqueConstraint("group_id", "idempotency_key", name="uq_settlement_group_idempotency"),
-        Index("ix_settlements_group_id", "group_id"),
+        Index("ix_settlements_group_id_covering", "group_id", postgresql_include=["from_user", "to_user", "amount_minor"]),
     )

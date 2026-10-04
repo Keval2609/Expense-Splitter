@@ -39,4 +39,5 @@ class ExpenseSplit(Base):
     __table_args__ = (
         CheckConstraint("share_minor >= 0", name="chk_share_minor_non_negative"),
         Index("ix_expense_splits_user_id", "user_id"),
+        Index("ix_expense_splits_covering", "expense_id", postgresql_include=["user_id", "share_minor"]),
     )
