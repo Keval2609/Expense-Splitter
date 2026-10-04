@@ -51,3 +51,33 @@ def test_concurrent_idempotency(concurrent_client, db_session):
     # Check the balances to verify exact invariants
     expenses_res = concurrent_client.get(f"/api/groups/{group_id}/balances", headers=headers)
     assert expenses_res.status_code == 200
+
+def test_concurrent_expenses(concurrent_client):
+    user_res = concurrent_client.post("/api/users/register", json={"email": f"conc_{uuid.uuid4()}@test.com", "password": "pass"})
+    token = user_res.json()["access_token"]
+    user_id = user_res.json()["id"]
+    headers = {"Authorization": f"Bearer {token}"}
+    
+    group_res = concurrent_client.post("/api/groups/", json={"name": "Concurrent Group", "currency": "USD"}, headers=headers)
+    group_id = group_res.json()["id"]
+    
+    def post_expense(i):
+        payload = {
+            "description": f"Expense {i}",
+            "amount_minor": 100,
+            "splits": [{"user_id": user_id, "amount_minor": 100}]
+        }
+        req_headers = {**headers, "Idempotency-Key": str(uuid.uuid4())}
+        return concurrent_client.post(f"/api/groups/{group_id}/expenses", json=payload, headers=req_headers)
+        
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
+        futures = [executor.submit(post_expense, i) for i in range(50)]
+        responses = [f.result() for f in futures]
+        
+    for r in responses:
+        assert r.status_code == 200
+        
+    bal_res = concurrent_client.get(f"/api/groups/{group_id}/balances", headers=headers)
+    assert bal_res.status_code == 200
+    balances = bal_res.json()
+    assert sum(balances.values()) == 0
