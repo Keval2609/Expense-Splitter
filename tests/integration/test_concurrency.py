@@ -81,3 +81,43 @@ def test_concurrent_expenses(concurrent_client):
     assert bal_res.status_code == 200
     balances = bal_res.json()
     assert sum(balances.values()) == 0
+
+def test_interleaved_expenses_and_settlements(concurrent_client):
+    u1 = concurrent_client.post("/api/users/register", json={"email": f"u1_{uuid.uuid4()}@test.com", "password": "pass"}).json()
+    u2 = concurrent_client.post("/api/users/register", json={"email": f"u2_{uuid.uuid4()}@test.com", "password": "pass"}).json()
+    headers = {"Authorization": f"Bearer {u1['access_token']}"}
+    
+    group = concurrent_client.post("/api/groups/", json={"name": "Interleave Group", "currency": "USD"}, headers=headers).json()
+    group_id = group["id"]
+    
+    concurrent_client.post(f"/api/groups/{group_id}/members", json={"user_id": u2["id"]}, headers=headers)
+    
+    def run_worker(action_type):
+        if action_type == "expense":
+            payload = {
+                "description": "Shared expense",
+                "amount_minor": 100,
+                "splits": [
+                    {"user_id": u1["id"], "amount_minor": 50},
+                    {"user_id": u2["id"], "amount_minor": 50}
+                ]
+            }
+            return concurrent_client.post(f"/api/groups/{group_id}/expenses", json=payload, headers={**headers, "Idempotency-Key": str(uuid.uuid4())})
+        else:
+            payload = {
+                "to_user_id": u1["id"],
+                "amount_minor": 50
+            }
+            return concurrent_client.post(f"/api/groups/{group_id}/settlements", json=payload, headers={"Authorization": f"Bearer {u2['access_token']}"})
+
+    actions = ["expense"] * 25 + ["settlement"] * 25
+    import random
+    random.shuffle(actions)
+    
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
+        futures = [executor.submit(run_worker, action) for action in actions]
+        [f.result() for f in futures]
+        
+    bal_res = concurrent_client.get(f"/api/groups/{group_id}/balances", headers=headers)
+    balances = bal_res.json()
+    assert sum(balances.values()) == 0
