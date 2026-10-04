@@ -6,6 +6,7 @@ from app.models.group import GroupMember
 from app.schemas.simplify import SimplifyResponse
 from app.services.balance import compute_group_balances
 from app.simplify.greedy import simplify_debts_greedy
+from app.simplify.exact import simplify_debts_exact
 
 router = APIRouter()
 
@@ -20,9 +21,16 @@ def get_simplification(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not a member")
         
     balance_map = compute_group_balances(db, group_id)
-    transfers = simplify_debts_greedy(balance_map)
+    non_zero_count = sum(1 for b in balance_map.values() if b != 0)
+    
+    if non_zero_count <= 16:
+        transfers = simplify_debts_exact(balance_map)
+        method = "exact"
+    else:
+        transfers = simplify_debts_greedy(balance_map)
+        method = "greedy"
     
     return SimplifyResponse(
-        method="greedy",
+        method=method,
         transfers=transfers
     )
