@@ -1,5 +1,10 @@
-import pytest
-from app.services.auth import hash_password, verify_password, create_access_token, decode_access_token
+from app.services.auth import (
+    create_access_token,
+    decode_access_token,
+    hash_password,
+    verify_password,
+)
+
 
 def test_password_hashing():
     password = "supersecret"
@@ -7,6 +12,7 @@ def test_password_hashing():
     assert hashed != password
     assert verify_password(password, hashed)
     assert not verify_password("wrong", hashed)
+
 
 def test_jwt_creation_and_decoding():
     token = create_access_token({"sub": "123"})

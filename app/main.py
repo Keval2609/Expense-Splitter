@@ -1,9 +1,10 @@
-from fastapi import FastAPI, Depends
+from fastapi import Depends, FastAPI
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from .db import get_db
-from app.api.endpoints import users, groups, expenses, settlements, balances, simplify
+from app.api.endpoints import balances, expenses, groups, settlements, simplify, users
+from app.db import get_db
 from app.errors import SplitterError, api_error_handler
 
 app = FastAPI(title="Expense Splitter API")
@@ -16,18 +17,21 @@ app.include_router(settlements.router, prefix="/api/groups", tags=["settlements"
 app.include_router(balances.router, prefix="/api/groups", tags=["balances"])
 app.include_router(simplify.router, prefix="/api/groups", tags=["simplify"])
 
+
 @app.get("/")
 async def root():
     return {"message": "Welcome to Expense Splitter"}
 
+
 @app.get("/health")
 async def health_check():
     return {"status": "ok"}
+
 
 @app.get("/ready")
 async def readiness_check(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
         return {"status": "ready"}
-    except Exception as e:
-        return {"status": "unready", "detail": str(e)}
+    except SQLAlchemyError as exc:
+        return {"status": "unready", "detail": str(exc)}

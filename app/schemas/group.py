@@ -1,10 +1,13 @@
-from pydantic import BaseModel, ConfigDict
 from datetime import datetime
-from typing import List, Optional
+
+from pydantic import BaseModel, ConfigDict
+
 from app.schemas.user import UserResponse
+
 
 class GroupCreate(BaseModel):
     name: str
+
 
 class GroupMemberResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -14,7 +17,8 @@ class GroupMemberResponse(BaseModel):
     role: str
     joined_at: datetime
     # We might want to include the user details in a full response
-    user: Optional[UserResponse] = None
+    user: UserResponse | None = None
+
 
 class GroupResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -23,7 +27,8 @@ class GroupResponse(BaseModel):
     name: str
     created_by: int
     created_at: datetime
-    members: Optional[List[GroupMemberResponse]] = []
+    members: list[GroupMemberResponse] | None = []
+
 
 class GroupMemberAdd(BaseModel):
     email: str

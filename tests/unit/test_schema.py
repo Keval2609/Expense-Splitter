@@ -1,6 +1,5 @@
-from sqlalchemy.schema import CreateTable
-from app.db import engine, Base
-import app.models
+from app.db import Base
+
 
 def test_models_exist():
     # Will fail until models are imported and defined

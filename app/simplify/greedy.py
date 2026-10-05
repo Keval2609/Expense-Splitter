@@ -1,12 +1,13 @@
 import heapq
-from typing import Dict, List
+
 from app.schemas.simplify import Transfer
 
-def simplify_debts_greedy(balances: Dict[int, int]) -> List[Transfer]:
+
+def simplify_debts_greedy(balances: dict[int, int]) -> list[Transfer]:
     # Positive means the group owes the user (creditor)
     # Negative means the user owes the group (debtor)
     creditors = []  # max heap: (-amount, user_id)
-    debtors = []    # max heap: (-amount, user_id)  (Note: we push positive debt amount to heap)
+    debtors = []  # max heap: (-amount, user_id)  (Note: we push positive debt amount to heap)
 
     for user_id, balance in balances.items():
         if balance > 0:
@@ -24,7 +25,9 @@ def simplify_debts_greedy(balances: Dict[int, int]) -> List[Transfer]:
         debt = -debt_neg
 
         amount = min(credit, debt)
-        transfers.append(Transfer(from_user=debtor, to_user=creditor, amount_minor=amount))
+        transfers.append(
+            Transfer(from_user=debtor, to_user=creditor, amount_minor=amount)
+        )
 
         credit -= amount
         debt -= amount

@@ -1,7 +1,9 @@
-from sqlalchemy import Column, BigInteger, String, DateTime, text
+from sqlalchemy import BigInteger, Column, DateTime, String
 from sqlalchemy.dialects.postgresql import CITEXT
 from sqlalchemy.sql import func
+
 from app.db import Base
+
 
 class User(Base):
     __tablename__ = "users"

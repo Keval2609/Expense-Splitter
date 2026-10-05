@@ -1,9 +1,12 @@
-from pydantic import BaseModel, ConfigDict
 from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict
+
 
 class SettlementCreate(BaseModel):
     to_user: int
     amount_minor: int
+
 
 class SettlementResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)

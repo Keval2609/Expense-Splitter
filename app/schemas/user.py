@@ -1,11 +1,13 @@
-from pydantic import BaseModel, EmailStr, ConfigDict
 from datetime import datetime
-from typing import Optional
+
+from pydantic import BaseModel, ConfigDict, EmailStr
+
 
 class UserCreate(BaseModel):
     display_name: str
     email: EmailStr
     password: str
+
 
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -14,6 +16,7 @@ class UserResponse(BaseModel):
     display_name: str
     email: str
     created_at: datetime
+
 
 class TokenResponse(BaseModel):
     access_token: str

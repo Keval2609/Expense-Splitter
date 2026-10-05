@@ -1,6 +1,17 @@
-from sqlalchemy import Column, BigInteger, String, DateTime, ForeignKey, CheckConstraint, UniqueConstraint, Index
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.sql import func
+
 from app.db import Base
+
 
 class Settlement(Base):
     __tablename__ = "settlements"
@@ -16,6 +27,12 @@ class Settlement(Base):
     __table_args__ = (
         CheckConstraint("amount_minor > 0", name="chk_settlement_amount_positive"),
         CheckConstraint("from_user != to_user", name="chk_from_user_not_to_user"),
-        UniqueConstraint("group_id", "idempotency_key", name="uq_settlement_group_idempotency"),
-        Index("ix_settlements_group_id_covering", "group_id", postgresql_include=["from_user", "to_user", "amount_minor"]),
+        UniqueConstraint(
+            "group_id", "idempotency_key", name="uq_settlement_group_idempotency"
+        ),
+        Index(
+            "ix_settlements_group_id_covering",
+            "group_id",
+            postgresql_include=["from_user", "to_user", "amount_minor"],
+        ),
     )
