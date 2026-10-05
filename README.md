@@ -1,106 +1,320 @@
-# Expense Splitter
+# Expense Splitter API
 
-A Splitwise-style backend built with FastAPI, designed to track shared expenses, compute minimum transfers, and maintain a robust financial ledger.
+Expense Splitter is a robust RESTful API designed to manage shared expenses, track group balances, and settle debts efficiently. Similar to popular apps like Splitwise, it allows users to create groups, log expenses with various split rules, and calculates the optimal way to settle outstanding debts using an advanced debt simplification algorithm.
+
+## Key Features
+
+- **User Authentication:** Secure registration and login using JWT tokens.
+- **Group Management:** Create groups and add members.
+- **Expense Tracking:** Log expenses with exact or equal splits. Includes full support for idempotency to prevent duplicate charges.
+- **Settlement Tracking:** Record payments between users to settle debts.
+- **Concurrency Safe:** Built-in race condition handling via nested database transactions ensuring balance integrity.
+- **Debt Simplification:** Advanced graph-based algorithm to minimize the total number of transactions needed to settle a group's debts.
+
+## Tech Stack
+
+- **Language**: Python 3.11+
+- **Framework**: FastAPI
+- **Database**: PostgreSQL 16
+- **ORM**: SQLAlchemy 2.0+
+- **Migrations**: Alembic
+- **Package Manager**: `uv`
+- **Testing**: Pytest, Hypothesis (Property-based), Locust (Load testing)
+- **Deployment**: Docker & Docker Compose
+
+---
+
+## Prerequisites
+
+- [Python 3.11+](https://www.python.org/downloads/)
+- [uv](https://docs.astral.sh/uv/) (Fast Python package installer and resolver)
+- PostgreSQL 15+ (or Docker for local database)
+- Git
+
+---
 
 ## Getting Started
 
-To run the application locally using Docker:
+### 1. Clone the Repository
 
-1. Copy the example environment file:
-   ```bash
-   cp .env.example .env
-   ```
-2. Build and start the containers:
-   ```bash
-   docker compose up -d --build
-   ```
-3. The API will be available at `http://localhost:8000`. You can verify the service is running by hitting the health checks:
-   - `GET /health` (Liveness)
-   - `GET /ready` (Readiness, checks DB connection)
-
-## Documentation
-
-- **Entity Relationship Diagram (ERD):** 
-
-```mermaid
-erDiagram
-    users {
-        BIGINT id PK
-        CITEXT email UK
-        TEXT password_hash
-        TEXT display_name
-        TIMESTAMPTZ created_at
-    }
-    groups {
-        BIGINT id PK
-        TEXT name
-        BIGINT created_by FK
-        TIMESTAMPTZ created_at
-    }
-    group_members {
-        BIGINT group_id PK,FK
-        BIGINT user_id PK,FK
-        TEXT role
-        TIMESTAMPTZ joined_at
-    }
-    expenses {
-        BIGINT id PK
-        BIGINT group_id FK
-        BIGINT payer_id FK
-        BIGINT amount_minor
-        TEXT kind
-        TEXT split_type
-        TEXT description
-        BIGINT reverses_id FK,UK
-        TEXT idempotency_key
-        TEXT request_hash
-        BIGINT created_by FK
-        TIMESTAMPTZ created_at
-    }
-    expense_splits {
-        BIGINT expense_id PK,FK
-        BIGINT user_id PK,FK
-        BIGINT share_minor
-    }
-    settlements {
-        BIGINT id PK
-        BIGINT group_id FK
-        BIGINT from_user FK
-        BIGINT to_user FK
-        BIGINT amount_minor
-        TEXT idempotency_key
-        TIMESTAMPTZ created_at
-    }
-
-    users ||--o{ groups : "creates"
-    users ||--o{ group_members : "is_part_of"
-    groups ||--o{ group_members : "has"
-    users ||--o{ expenses : "pays"
-    users ||--o{ expenses : "creates"
-    groups ||--o{ expenses : "contains"
-    expenses ||--o| expenses : "reverses"
-    expenses ||--o{ expense_splits : "has"
-    users ||--o{ expense_splits : "owes"
-    groups ||--o{ settlements : "contains"
-    users ||--o{ settlements : "sends"
-    users ||--o{ settlements : "receives"
+```bash
+git clone https://github.com/Keval2609/Expense-Splitter.git
+cd Expense-Splitter
 ```
-## System Invariants
 
-These invariants define the core correctness of the financial and authorization logic of the system. They must be maintained at all times and verified through automated tests.
+### 2. Install Dependencies
 
-1. **Integer Money Representation**: All monetary values are strictly stored and computed as integer minor units (e.g., cents). Floating-point types are never used for money.
-2. **Exact Split Summation**: For every expense, the sum of all participant split amounts must exactly equal the total expense amount (`sum(splits) == amount_minor`).
-3. **Append-Only Financial Ledger**: Money-related records (expenses, splits) are never updated or hard-deleted. Any corrections or cancellations must be implemented as compensating reversal transactions.
-4. **Zero-Sum Group Balances**: Within any given group, the sum of the net balances of all its members must always equal exactly zero.
-5. **Idempotent Expense Creation**: A given combination of `(group_id, idempotency_key)` must always yield exactly one expense record, preventing duplicate charges.
-6. **Strict Group Membership**: The payer and every participant involved in an expense must be verified members of the group where the expense is created.
-7. **Universal Membership Authorization**: Every API route acting on a group resource must explicitly enforce membership checks for the authenticated user. Skipping this creates an Insecure Direct Object Reference (IDOR) vulnerability.
-8. **Deterministic Leftover Cent Allocation**: When dividing an expense causes a fractional remainder, the remainder cents are allocated to participants sorted by their fractional remainder (largest first). In the event of a tiebreak, the cent is awarded to the participant with the lowest `user_id`.
+This project uses `uv` for fast dependency management. To install the dependencies and setup the virtual environment:
 
-## Design Decisions
-- **Aggregate Balances vs Materialized:** We dynamically calculate balances with `UNION ALL` across expenses, splits, and settlements. This avoids race conditions in distributed systems.
-- **Bitmask DP Simplification:** Finding the absolute minimum number of transactions is NP-Hard. We use a bitmask DP to exactly solve subsets up to $N \le 16$, falling back to greedy approximations beyond that.
+```bash
+uv sync
+```
 
-## Benchmarks
-- A Locust load test with $10,000$ seeded expenses shows sub-50ms p95 latency on read-heavy balance aggregates due to Postgres covering indexes.
+### 3. Environment Setup
+
+Copy the example environment file:
+
+```bash
+cp .env.example .env
+```
+
+Configure the following variables in your `.env` file:
+
+| Variable       | Description                  | Example                                              |
+| -------------- | ---------------------------- | ---------------------------------------------------- |
+| `DATABASE_URL` | PostgreSQL connection string | `postgresql://postgres:postgres@localhost:5433/expense_splitter` |
+| `JWT_SECRET`   | Secret key for JWT signing   | `your_super_secret_key_here`                         |
+
+### 4. Database Setup
+
+**Option A: Using Docker (Recommended for Local Dev)**
+
+Start the PostgreSQL database using Docker Compose:
+
+```bash
+docker-compose up -d db
+```
+*(Note: The provided `docker-compose.yml` maps PostgreSQL to port `5433` on your host machine to avoid conflicts).*
+
+**Option B: Using Local PostgreSQL**
+
+Ensure you have a local PostgreSQL instance running and update the `DATABASE_URL` in `.env` to match your local setup.
+
+**Run Migrations:**
+
+Apply the database schema using Alembic:
+
+```bash
+uv run alembic upgrade head
+```
+
+### 5. Start Development Server
+
+Run the FastAPI development server with hot-reload:
+
+```bash
+uv run fastapi dev app/main.py
+```
+
+Or using standard uvicorn:
+
+```bash
+uv run uvicorn app.main:app --reload --port 8000
+```
+
+Open your browser and navigate to:
+- **API Base:** [http://localhost:8000](http://localhost:8000)
+- **Interactive Docs (Swagger UI):** [http://localhost:8000/docs](http://localhost:8000/docs)
+
+---
+
+## Architecture
+
+### Directory Structure
+
+```text
+├── app/
+│   ├── api/          # FastAPI routers and endpoints
+│   │   └── endpoints/# Route handlers (expenses, groups, users, etc.)
+│   ├── models/       # SQLAlchemy ORM models
+│   ├── schemas/      # Pydantic models for request/response validation
+│   ├── services/     # Core business logic (auth, simplify engine)
+│   ├── core/         # Configuration and settings
+│   ├── db.py         # Database connection and session management
+│   ├── errors.py     # Custom exception handlers
+│   └── main.py       # FastAPI application factory
+├── tests/
+│   ├── unit/         # Unit tests (auth, schemas, split engine)
+│   ├── integration/  # API integration tests
+│   └── property/     # Property-based tests using Hypothesis
+├── alembic/          # Database migration scripts
+├── load_tests/       # Locust load testing scripts
+├── Dockerfile        # Container definition
+├── docker-compose.yml# Multi-container local orchestration
+└── pyproject.toml    # Project metadata and dependencies
+```
+
+### Request Lifecycle
+
+1. Request hits FastAPI router (`app/main.py` -> `app/api/endpoints/`).
+2. Pydantic validates the request body against definitions in `app/schemas/`.
+3. Dependency injection provides the database session (`Depends(get_db)`) and authenticated user (`Depends(get_current_user)`).
+4. Business logic executes, often interacting with SQLAlchemy models in `app/models/`.
+5. For expenses and settlements, an `Idempotency-Key` header prevents duplicate processing.
+6. The database session is committed and the response is serialized back to JSON.
+
+### Database Schema
+
+```text
+users
+├── id (Integer, PK)
+├── email (String, unique, not null)
+├── hashed_password (String)
+├── display_name (String)
+└── created_at (DateTime)
+
+groups
+├── id (Integer, PK)
+├── name (String, not null)
+├── created_by_id (Integer, FK -> users)
+└── created_at (DateTime)
+
+group_members (Association Table)
+├── group_id (Integer, FK -> groups)
+├── user_id (Integer, FK -> users)
+└── joined_at (DateTime)
+
+expenses
+├── id (Integer, PK)
+├── group_id (Integer, FK -> groups)
+├── payer_id (Integer, FK -> users)
+├── amount_minor (Integer)
+├── description (String)
+├── idempotency_key (String, unique)
+└── created_at (DateTime)
+
+expense_splits
+├── id (Integer, PK)
+├── expense_id (Integer, FK -> expenses)
+├── user_id (Integer, FK -> users)
+├── amount_minor (Integer)
+└── is_payer (Boolean)
+
+settlements
+├── id (Integer, PK)
+├── group_id (Integer, FK -> groups)
+├── from_user_id (Integer, FK -> users)
+├── to_user_id (Integer, FK -> users)
+├── amount_minor (Integer)
+├── idempotency_key (String, unique)
+└── created_at (DateTime)
+```
+
+---
+
+## Environment Variables
+
+### Required
+
+| Variable       | Description                                  | How to Get                               |
+| -------------- | -------------------------------------------- | ---------------------------------------- |
+| `DATABASE_URL` | PostgreSQL connection string                 | Your database provider/local setup       |
+| `JWT_SECRET`   | Secret used to sign authentication tokens    | Generate a secure random string          |
+
+---
+
+## Available Scripts
+
+| Command                               | Description                                         |
+| ------------------------------------- | --------------------------------------------------- |
+| `uv run fastapi dev app/main.py`      | Start development server                            |
+| `uv run alembic upgrade head`         | Run pending database migrations                     |
+| `uv run alembic downgrade -1`         | Rollback last migration                             |
+| `uv run alembic revision --autogenerate` | Create a new database migration                  |
+| `uv run pytest tests/`                | Run test suite                                      |
+| `uv run ruff check .`                 | Run Python linter                                   |
+| `uv run ruff format .`                | Run Python code formatter                           |
+| `uv run locust -f load_tests/...`     | Run load testing                                    |
+
+---
+
+## Testing
+
+The project uses `pytest` for the testing framework, including robust integration tests, property-based tests via `hypothesis`, and concurrency simulations.
+
+### Running Tests
+
+```bash
+# Run all tests
+uv run pytest tests/
+
+# Run a specific test file
+uv run pytest tests/integration/test_expenses_edit_delete.py
+
+# Run tests matching a pattern
+uv run pytest -k "test_balances"
+
+# Run tests with stdout output
+uv run pytest -s
+```
+
+### Test Structure
+
+```text
+tests/
+├── conftest.py       # Shared pytest fixtures (DB sessions, test clients, auth)
+├── integration/      # End-to-end API tests (balances, concurrency)
+├── property/         # Hypothesis tests validating edge cases of the split engine
+└── unit/             # Isolated function tests
+```
+
+---
+
+## Deployment
+
+### Docker (Recommended)
+
+The easiest way to deploy the API is via Docker. 
+
+**Build and Run:**
+
+```bash
+# Build image
+docker build -t expense-splitter .
+
+# Run with environment variables
+docker run -p 8000:8000 \
+  -e DATABASE_URL=postgresql://user:password@host:5432/dbname \
+  -e JWT_SECRET=your_production_secret \
+  expense-splitter
+```
+
+### Docker Compose
+
+For a complete stack (API + Database):
+
+```bash
+docker-compose up -d --build
+```
+This will spin up both the PostgreSQL database and the FastAPI application, automatically connecting them via the Docker network.
+
+---
+
+## Troubleshooting
+
+### Database Connection Issues
+
+**Error:** `psycopg.OperationalError: connection to server at "localhost" failed`
+
+**Solution:**
+1. Verify PostgreSQL is running: `docker ps`
+2. Check `DATABASE_URL` format and port. If using `docker-compose`, the local exposed port is `5433` (e.g., `postgresql://postgres:postgres@localhost:5433/expense_splitter`).
+3. Ensure the database actually exists.
+
+### Pending Migrations
+
+**Error:** `sqlalchemy.exc.ProgrammingError: relation "users" does not exist`
+
+**Solution:**
+You need to run the database migrations:
+```bash
+uv run alembic upgrade head
+```
+
+### Alembic Autogenerate Issues
+
+**Error:** Alembic is not detecting schema changes.
+
+**Solution:**
+Ensure your new SQLAlchemy models are imported in `alembic/env.py` under the `target_metadata` configuration so Alembic knows they exist.
+
+### Missing Dependencies
+
+**Error:** `ModuleNotFoundError: No module named 'fastapi'`
+
+**Solution:**
+Ensure you are running commands within the `uv` environment:
+```bash
+uv sync
+uv run <command>
+```
