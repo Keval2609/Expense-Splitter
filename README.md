@@ -145,49 +145,67 @@ Open your browser and navigate to:
 
 ### Database Schema
 
-```text
-users
-├── id (Integer, PK)
-├── email (String, unique, not null)
-├── hashed_password (String)
-├── display_name (String)
-└── created_at (DateTime)
+```mermaid
+erDiagram
+    users {
+        int id PK
+        string email UK
+        string hashed_password
+        string display_name
+        datetime created_at
+    }
 
-groups
-├── id (Integer, PK)
-├── name (String, not null)
-├── created_by_id (Integer, FK -> users)
-└── created_at (DateTime)
+    groups {
+        int id PK
+        string name
+        int created_by_id FK
+        datetime created_at
+    }
 
-group_members (Association Table)
-├── group_id (Integer, FK -> groups)
-├── user_id (Integer, FK -> users)
-└── joined_at (DateTime)
+    group_members {
+        int group_id FK
+        int user_id FK
+        datetime joined_at
+    }
 
-expenses
-├── id (Integer, PK)
-├── group_id (Integer, FK -> groups)
-├── payer_id (Integer, FK -> users)
-├── amount_minor (Integer)
-├── description (String)
-├── idempotency_key (String, unique)
-└── created_at (DateTime)
+    expenses {
+        int id PK
+        int group_id FK
+        int payer_id FK
+        int amount_minor
+        string description
+        string idempotency_key UK
+        datetime created_at
+    }
 
-expense_splits
-├── id (Integer, PK)
-├── expense_id (Integer, FK -> expenses)
-├── user_id (Integer, FK -> users)
-├── amount_minor (Integer)
-└── is_payer (Boolean)
+    expense_splits {
+        int id PK
+        int expense_id FK
+        int user_id FK
+        int amount_minor
+        boolean is_payer
+    }
 
-settlements
-├── id (Integer, PK)
-├── group_id (Integer, FK -> groups)
-├── from_user_id (Integer, FK -> users)
-├── to_user_id (Integer, FK -> users)
-├── amount_minor (Integer)
-├── idempotency_key (String, unique)
-└── created_at (DateTime)
+    settlements {
+        int id PK
+        int group_id FK
+        int from_user_id FK
+        int to_user_id FK
+        int amount_minor
+        string idempotency_key UK
+        datetime created_at
+    }
+
+    users ||--o{ groups : creates
+    users ||--o{ group_members : belongs_to
+    groups ||--o{ group_members : has_members
+    users ||--o{ expenses : pays
+    groups ||--o{ expenses : has_expenses
+    expenses ||--o{ expense_splits : has_splits
+    users ||--o{ expense_splits : involves
+    groups ||--o{ settlements : has_settlements
+    users ||--o{ settlements : sends
+    users ||--o{ settlements : receives
 ```
 
 ---
