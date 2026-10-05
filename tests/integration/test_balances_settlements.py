@@ -24,10 +24,11 @@ def test_balances_sum_to_zero(
     assert res.status_code == status.HTTP_201_CREATED
 
     # 2. Add Settlement
+    member2_headers = group_with_members["member_headers"][1]
     res = client.post(
         f"/api/groups/{group_id}/settlements",
         json={"to_user": member1, "amount_minor": 500},
-        headers={**headers, "Idempotency-Key": "key-set-1"},
+        headers={**member2_headers, "Idempotency-Key": "key-set-1"},
     )
     assert res.status_code == status.HTTP_201_CREATED
 
