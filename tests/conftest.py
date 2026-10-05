@@ -56,6 +56,7 @@ def user_token_headers(client):
         json={
             "email": f"test_{uuid.uuid4()}@example.com",
             "password": "password",
+            "display_name": "Test User",
         },
     )
     assert response.status_code in (200, 201), response.text
@@ -90,6 +91,7 @@ def group_with_members(client, user_token_headers):
         json={
             "email": f"member_{uuid.uuid4()}@example.com",
             "password": "password",
+            "display_name": "Test Member",
         },
     )
     assert second_user.status_code in (200, 201), second_user.text
