@@ -21,3 +21,7 @@ class UserResponse(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+class UserRegistrationResponse(UserResponse):
+    access_token: str

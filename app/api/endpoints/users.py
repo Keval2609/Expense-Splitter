@@ -7,14 +7,14 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
 from app.config import settings
 from app.models.user import User
-from app.schemas.user import TokenResponse, UserCreate, UserResponse
+from app.schemas.user import TokenResponse, UserCreate, UserRegistrationResponse, UserResponse
 from app.services.auth import create_access_token, hash_password, verify_password
 
 router = APIRouter()
 
 
 @router.post(
-    "/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED
+    "/register", response_model=UserRegistrationResponse, status_code=status.HTTP_201_CREATED
 )
 def register(user_in: UserCreate, db: Session = Depends(get_db)):
     # Check if email exists
@@ -38,7 +38,19 @@ def register(user_in: UserCreate, db: Session = Depends(get_db)):
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
-    return new_user
+    
+    access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = create_access_token(
+        data={"sub": str(new_user.id)}, expires_delta=access_token_expires
+    )
+
+    return {
+        "id": new_user.id,
+        "display_name": new_user.display_name,
+        "email": new_user.email,
+        "created_at": new_user.created_at,
+        "access_token": access_token,
+    }
 
 
 @router.post("/login", response_model=TokenResponse)
