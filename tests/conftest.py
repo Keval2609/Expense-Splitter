@@ -1,4 +1,6 @@
 import os
+import uuid
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -54,9 +56,6 @@ def client(db_session):
 
 @pytest.fixture
 def user_token_headers(client):
-    import uuid
-    from types import SimpleNamespace
-
     response = client.post(
         "/api/users/register",
         json={
@@ -78,9 +77,6 @@ def user_token_headers(client):
 
 @pytest.fixture
 def group_with_members(client, user_token_headers):
-    import uuid
-    from types import SimpleNamespace
-
     headers, user = user_token_headers
 
     response = client.post(
@@ -92,7 +88,7 @@ def group_with_members(client, user_token_headers):
 
     group = response.json()
 
-    second_user = client.post(
+    second_user_res = client.post(
         "/api/users/register",
         json={
             "email": f"member_{uuid.uuid4()}@example.com",
@@ -100,8 +96,8 @@ def group_with_members(client, user_token_headers):
             "display_name": "Test Member",
         },
     )
-    assert second_user.status_code in (200, 201), second_user.text
-    second_user_data = second_user.json()
+    assert second_user_res.status_code in (200, 201), second_user_res.text
+    second_user_data = second_user_res.json()
 
     response = client.post(
         f"/api/groups/{group['id']}/members",
@@ -110,8 +106,13 @@ def group_with_members(client, user_token_headers):
     )
     assert response.status_code in (200, 201), response.text
 
+    second_user_headers = {
+        "Authorization": f"Bearer {second_user_data['access_token']}"
+    }
+
     group["members"] = [
         SimpleNamespace(id=user.id),
         SimpleNamespace(id=second_user_data["id"]),
     ]
+    group["member_headers"] = [headers, second_user_headers]
     return group
