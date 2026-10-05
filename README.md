@@ -2,6 +2,20 @@
 
 Expense Splitter is a robust RESTful API designed to manage shared expenses, track group balances, and settle debts efficiently. Similar to popular apps like Splitwise, it allows users to create groups, log expenses with various split rules, and calculates the optimal way to settle outstanding debts using an advanced debt simplification algorithm.
 
+## Table of Contents
+
+- [Key Features](#key-features)
+- [Tech Stack](#tech-stack)
+- [Prerequisites](#prerequisites)
+- [Getting Started](#getting-started)
+- [API Overview](#api-overview)
+- [Architecture](#architecture)
+- [Environment Variables](#environment-variables)
+- [Available Scripts](#available-scripts)
+- [Testing](#testing)
+- [Deployment](#deployment)
+- [Troubleshooting](#troubleshooting)
+
 ## Key Features
 
 - **User Authentication:** Secure registration and login using JWT tokens.
@@ -105,6 +119,38 @@ uv run uvicorn app.main:app --reload --port 8000
 Open your browser and navigate to:
 - **API Base:** [http://localhost:8000](http://localhost:8000)
 - **Interactive Docs (Swagger UI):** [http://localhost:8000/docs](http://localhost:8000/docs)
+
+---
+
+## API Overview
+
+### Core Endpoints
+
+| Area | Method | Endpoint |
+| --- | --- | --- |
+| Auth | `POST` | `/api/users/register` |
+| Auth | `POST` | `/api/users/login` |
+| Auth | `GET` | `/api/users/me` |
+| Groups | `POST` | `/api/groups` |
+| Groups | `GET` | `/api/groups` |
+| Groups | `GET` | `/api/groups/{group_id}` |
+| Groups | `POST` | `/api/groups/{group_id}/members` |
+| Expenses | `GET` | `/api/groups/{group_id}/expenses` |
+| Expenses | `POST` | `/api/groups/{group_id}/expenses` |
+| Expenses | `PUT` | `/api/groups/{group_id}/expenses/{expense_id}` |
+| Expenses | `DELETE` | `/api/groups/{group_id}/expenses/{expense_id}` |
+| Settlements | `POST` | `/api/groups/{group_id}/settlements` |
+| Settlements | `GET` | `/api/groups/{group_id}/settlements` |
+| Balances | `GET` | `/api/groups/{group_id}/balances` |
+| Simplify | `GET` | `/api/groups/{group_id}/simplify` |
+
+### Typical Flow
+
+1. Register/login and store the JWT access token.
+2. Create a group and add members.
+3. Add expenses (send `Idempotency-Key` in the header).
+4. Read balances and simplification suggestions.
+5. Record settlements and recheck balances.
 
 ---
 
