@@ -44,3 +44,66 @@ def client(db_session):
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def user_token_headers(client):
+    import uuid
+    from types import SimpleNamespace
+
+    response = client.post(
+        "/api/users/register",
+        json={
+            "email": f"test_{uuid.uuid4()}@example.com",
+            "password": "password",
+        },
+    )
+    assert response.status_code in (200, 201), response.text
+
+    data = response.json()
+    assert "access_token" in data, data
+
+    user = SimpleNamespace(id=data["id"])
+    headers = {"Authorization": f"Bearer {data['access_token']}"}
+
+    return headers, user
+
+
+@pytest.fixture
+def group_with_members(client, user_token_headers):
+    import uuid
+    from types import SimpleNamespace
+
+    headers, user = user_token_headers
+
+    response = client.post(
+        "/api/groups/",
+        json={"name": "Test Group", "currency": "USD"},
+        headers=headers,
+    )
+    assert response.status_code in (200, 201), response.text
+
+    group = response.json()
+
+    second_user = client.post(
+        "/api/users/register",
+        json={
+            "email": f"member_{uuid.uuid4()}@example.com",
+            "password": "password",
+        },
+    )
+    assert second_user.status_code in (200, 201), second_user.text
+    second_user_data = second_user.json()
+
+    response = client.post(
+        f"/api/groups/{group['id']}/members",
+        json={"user_id": second_user_data["id"]},
+        headers=headers,
+    )
+    assert response.status_code in (200, 201), response.text
+
+    group["members"] = [
+        SimpleNamespace(id=user.id),
+        SimpleNamespace(id=second_user_data["id"]),
+    ]
+    return group

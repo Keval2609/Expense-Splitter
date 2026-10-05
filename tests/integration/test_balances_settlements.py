@@ -7,7 +7,7 @@ def test_balances_sum_to_zero(
     group_id = group_with_members["id"]
     headers, user = user_token_headers
     member1 = user.id
-    member2 = group_with_members["members"][1]["id"]
+    member2 = group_with_members["members"][1].id
 
     # 1. Create Expense
     res = client.post(

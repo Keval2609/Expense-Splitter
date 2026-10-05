@@ -115,6 +115,24 @@ def create_expense(
         json.dumps(expense_in.model_dump(), sort_keys=True).encode()
     ).hexdigest()
 
+    existing = (
+        db.query(Expense)
+        .options(joinedload(Expense.splits))
+        .filter(
+            Expense.group_id == group_id, Expense.idempotency_key == idempotency_key
+        )
+        .first()
+    )
+
+    if existing:
+        if existing.request_hash != request_hash:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="IDEMPOTENCY_KEY_REUSED",
+            )
+        response.status_code = status.HTTP_200_OK
+        return existing
+
     new_expense = Expense(
         group_id=group_id,
         payer_id=expense_in.payer_id,
@@ -141,10 +159,15 @@ def create_expense(
             )
             .first()
         )
-        if existing:
-            response.status_code = status.HTTP_200_OK
-            return existing
-        raise
+        if existing is None:
+            raise
+        if existing.request_hash != request_hash:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="IDEMPOTENCY_KEY_REUSED",
+            )
+        response.status_code = status.HTTP_200_OK
+        return existing
 
     for user_id, share in split_amounts.items():
         if share > 0:  # Optimization: skip 0 share records
@@ -374,7 +397,6 @@ def edit_expense(
                         )
                     )
     except IntegrityError:
-        db.rollback()
         existing_new = (
             db.query(Expense)
             .options(joinedload(Expense.splits))

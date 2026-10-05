@@ -26,13 +26,24 @@ def concurrent_client():
     app.dependency_overrides.clear()
 
 
+def assert_registered(response):
+    assert response.status_code in (200, 201), response.text
+    data = response.json()
+    assert "access_token" in data, data
+    assert "id" in data, data
+    return data
+
+
 def test_concurrent_idempotency(concurrent_client, db_session):
     # Setup test user and group
-    user_res = concurrent_client.post(
-        "/api/users/register",
-        json={"email": f"idemp_{uuid.uuid4()}@test.com", "password": "pass"},
+    user = assert_registered(
+        concurrent_client.post(
+            "/api/users/register",
+            json={"email": f"idemp_{uuid.uuid4()}@test.com", "password": "pass"},
+        )
     )
-    token = user_res.json()["access_token"]
+    token = user["access_token"]
+    user_id = user["id"]
     headers = {"Authorization": f"Bearer {token}"}
 
     group_res = concurrent_client.post(
@@ -43,7 +54,7 @@ def test_concurrent_idempotency(concurrent_client, db_session):
     payload = {
         "description": "Concurrent Idempotency",
         "amount_minor": 1000,
-        "splits": [{"user_id": user_res.json()["id"], "amount_minor": 1000}],
+        "splits": [{"user_id": user_id, "amount_minor": 1000}],
     }
 
     idempotency_key = str(uuid.uuid4())
@@ -67,12 +78,14 @@ def test_concurrent_idempotency(concurrent_client, db_session):
 
 
 def test_concurrent_expenses(concurrent_client):
-    user_res = concurrent_client.post(
-        "/api/users/register",
-        json={"email": f"conc_{uuid.uuid4()}@test.com", "password": "pass"},
+    user = assert_registered(
+        concurrent_client.post(
+            "/api/users/register",
+            json={"email": f"conc_{uuid.uuid4()}@test.com", "password": "pass"},
+        )
     )
-    token = user_res.json()["access_token"]
-    user_id = user_res.json()["id"]
+    token = user["access_token"]
+    user_id = user["id"]
     headers = {"Authorization": f"Bearer {token}"}
 
     group_res = concurrent_client.post(
@@ -107,14 +120,18 @@ def test_concurrent_expenses(concurrent_client):
 
 
 def test_interleaved_expenses_and_settlements(concurrent_client):
-    u1 = concurrent_client.post(
-        "/api/users/register",
-        json={"email": f"u1_{uuid.uuid4()}@test.com", "password": "pass"},
-    ).json()
-    u2 = concurrent_client.post(
-        "/api/users/register",
-        json={"email": f"u2_{uuid.uuid4()}@test.com", "password": "pass"},
-    ).json()
+    u1 = assert_registered(
+        concurrent_client.post(
+            "/api/users/register",
+            json={"email": f"u1_{uuid.uuid4()}@test.com", "password": "pass"},
+        )
+    )
+    u2 = assert_registered(
+        concurrent_client.post(
+            "/api/users/register",
+            json={"email": f"u2_{uuid.uuid4()}@test.com", "password": "pass"},
+        )
+    )
     headers = {"Authorization": f"Bearer {u1['access_token']}"}
 
     group = concurrent_client.post(
