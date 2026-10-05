@@ -56,9 +56,11 @@ def test_concurrent_idempotency(concurrent_client, db_session):
     group_id = group_res.json()["id"]
 
     payload = {
-        "description": "Concurrent Idempotency",
+        "payer_id": user_id,
         "amount_minor": 1000,
-        "splits": [{"user_id": user_id, "amount_minor": 1000}],
+        "split_type": "equal",
+        "description": "Concurrent Idempotency",
+        "spec": [user_id],
     }
 
     idempotency_key = str(uuid.uuid4())
@@ -105,9 +107,11 @@ def test_concurrent_expenses(concurrent_client):
 
     def post_expense(i):
         payload = {
-            "description": f"Expense {i}",
+            "payer_id": user_id,
             "amount_minor": 100,
-            "splits": [{"user_id": user_id, "amount_minor": 100}],
+            "split_type": "equal",
+            "description": f"Expense {i}",
+            "spec": [user_id],
         }
         req_headers = {**headers, "Idempotency-Key": str(uuid.uuid4())}
         return concurrent_client.post(
@@ -119,12 +123,12 @@ def test_concurrent_expenses(concurrent_client):
         responses = [f.result() for f in futures]
 
     for r in responses:
-        assert r.status_code == 200
+        assert r.status_code in (200, 201), r.text
 
     bal_res = concurrent_client.get(f"/api/groups/{group_id}/balances", headers=headers)
     assert bal_res.status_code == 200
     balances = bal_res.json()
-    assert sum(balances.values()) == 0
+    assert sum(b["net_balance"] for b in balances) == 0
 
 
 def test_interleaved_expenses_and_settlements(concurrent_client):
@@ -158,18 +162,19 @@ def test_interleaved_expenses_and_settlements(concurrent_client):
     group_id = group["id"]
 
     concurrent_client.post(
-        f"/api/groups/{group_id}/members", json={"user_id": u2["id"]}, headers=headers
+        f"/api/groups/{group_id}/members",
+        json={"user_id": u2["id"]},
+        headers=headers,
     )
 
     def run_worker(action_type):
         if action_type == "expense":
             payload = {
-                "description": "Shared expense",
+                "payer_id": u1["id"],
                 "amount_minor": 100,
-                "splits": [
-                    {"user_id": u1["id"], "amount_minor": 50},
-                    {"user_id": u2["id"], "amount_minor": 50},
-                ],
+                "split_type": "equal",
+                "description": "Shared expense",
+                "spec": [u1["id"], u2["id"]],
             }
             return concurrent_client.post(
                 f"/api/groups/{group_id}/expenses",
@@ -177,11 +182,14 @@ def test_interleaved_expenses_and_settlements(concurrent_client):
                 headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
             )
         else:
-            payload = {"to_user_id": u1["id"], "amount_minor": 50}
+            payload = {"to_user": u1["id"], "amount_minor": 50}
             return concurrent_client.post(
                 f"/api/groups/{group_id}/settlements",
                 json=payload,
-                headers={"Authorization": f"Bearer {u2['access_token']}"},
+                headers={
+                    "Authorization": f"Bearer {u2['access_token']}",
+                    "Idempotency-Key": str(uuid.uuid4()),
+                },
             )
 
     actions = ["expense"] * 25 + ["settlement"] * 25
@@ -195,4 +203,4 @@ def test_interleaved_expenses_and_settlements(concurrent_client):
 
     bal_res = concurrent_client.get(f"/api/groups/{group_id}/balances", headers=headers)
     balances = bal_res.json()
-    assert sum(balances.values()) == 0
+    assert sum(b["net_balance"] for b in balances) == 0

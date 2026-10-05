@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -10,7 +12,11 @@ from app.main import app
 # For tests, we use the same DB but we can wrap it in transactions or just clear tables.
 # Since it's a dev environment, we'll just clear the users table for tests.
 
-engine = create_engine(settings.DATABASE_URL.replace("db:5432", "localhost:5433"))
+database_url = os.environ.get("DATABASE_URL", settings.DATABASE_URL)
+if "db:5432" in database_url:
+    database_url = database_url.replace("db:5432", "localhost:5432")
+
+engine = create_engine(database_url)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 

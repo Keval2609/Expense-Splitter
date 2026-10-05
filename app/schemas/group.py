@@ -31,5 +31,6 @@ class GroupResponse(BaseModel):
 
 
 class GroupMemberAdd(BaseModel):
-    email: str
+    user_id: int | None = None
+    email: str | None = None
     role: str = "member"

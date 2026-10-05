@@ -119,12 +119,25 @@ def add_group_member(
             status_code=status.HTTP_403_FORBIDDEN, detail="Only admins can add members"
         )
 
-    # Find user to add by email
-    user_to_add = db.query(User).filter(User.email == member_in.email).first()
-    if not user_to_add:
+    # Find user to add by user_id or email
+    if member_in.user_id is not None:
+        user_to_add = db.query(User).filter(User.id == member_in.user_id).first()
+        if not user_to_add:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="User not found",
+            )
+    elif member_in.email is not None:
+        user_to_add = db.query(User).filter(User.email == member_in.email).first()
+        if not user_to_add:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="User with this email not found",
+            )
+    else:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User with this email not found",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide user_id or email",
         )
 
     # Check if already a member
