@@ -16,6 +16,12 @@ def test_exact_split_sum_mismatch():
         split(1000, SplitType.EXACT, {1: 400, 2: 500})
 
 
+def test_exact_split_negative():
+    with pytest.raises(ValueError, match="Exact amounts cannot be negative"):
+        split(1000, SplitType.EXACT, {1: -100, 2: 1100})
+
+
+
 from app.split_engine.core import _split_by_weights
 
 
@@ -57,6 +63,11 @@ def test_percentage_split():
 def test_percentage_split_validation():
     with pytest.raises(ValueError, match="sum to 10000"):
         split(1000, SplitType.PERCENTAGE, {1: 5000})
+
+
+def test_percentage_split_negative():
+    with pytest.raises(ValueError, match="Percentage basis points cannot be negative"):
+        split(1000, SplitType.PERCENTAGE, {1: -1000, 2: 11000})
 
 
 def test_shares_split():

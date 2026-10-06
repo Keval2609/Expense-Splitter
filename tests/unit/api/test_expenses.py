@@ -138,3 +138,37 @@ def test_create_expense_non_member(client, db_session):
     )
     assert res.status_code == 400
     assert "not members" in res.json()["detail"].lower()
+
+
+def test_create_expense_negative_amount(client, db_session):
+    client.post(
+        "/api/users/register",
+        json={"display_name": "Eve", "email": "eve2@example.com", "password": "pass"},
+    )
+    res = client.post(
+        "/api/users/login", data={"username": "eve2@example.com", "password": "pass"}
+    )
+    eve_token = res.json()["access_token"]
+    eve_id = client.get(
+        "/api/users/me", headers={"Authorization": f"Bearer {eve_token}"}
+    ).json()["id"]
+
+    headers = {"Authorization": f"Bearer {eve_token}"}
+    group_res = client.post("/api/groups", json={"name": "Trip4"}, headers=headers)
+    group_id = group_res.json()["id"]
+
+    exp_payload = {
+        "payer_id": eve_id,
+        "amount_minor": -500,
+        "split_type": "equal",
+        "description": "Negative",
+        "spec": [eve_id],
+    }
+    exp_headers = {**headers, "Idempotency-Key": "key-negative"}
+
+    res = client.post(
+        f"/api/groups/{group_id}/expenses", json=exp_payload, headers=exp_headers
+    )
+    # Pydantic validation should catch this
+    assert res.status_code == 422
+

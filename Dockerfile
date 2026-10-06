@@ -7,11 +7,9 @@ ENV PYTHONUNBUFFERED=1
 
 RUN pip install --no-cache-dir uv
 
-COPY pyproject.toml /app/
-# If there's no build-system, uv pip install might fail without a lockfile. 
-# We can just extract the dependencies or install them directly.
-# Alternatively, since we know the deps, we can just install them:
-RUN uv pip install --system fastapi[standard] sqlalchemy alembic psycopg[binary] pydantic-settings uvicorn[standard]
+COPY pyproject.toml uv.lock /app/
+RUN uv sync --locked --no-install-project --no-dev
+ENV PATH="/app/.venv/bin:$PATH"
 
 COPY . /app/
 

@@ -198,6 +198,16 @@ def delete_expense(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    member = (
+        db.query(GroupMember)
+        .filter_by(group_id=group_id, user_id=current_user.id)
+        .first()
+    )
+    if not member:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Not a member of this group"
+        )
+
     original = (
         db.query(Expense)
         .options(joinedload(Expense.splits))
@@ -277,6 +287,16 @@ def edit_expense(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    member = (
+        db.query(GroupMember)
+        .filter_by(group_id=group_id, user_id=current_user.id)
+        .first()
+    )
+    if not member:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Not a member of this group"
+        )
+
     original = (
         db.query(Expense)
         .options(joinedload(Expense.splits))
@@ -406,6 +426,10 @@ def edit_expense(
             .first()
         )
         if existing_new:
+            if existing_new.request_hash != request_hash:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT, detail="IDEMPOTENCY_KEY_REUSED"
+                )
             return existing_new
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="ALREADY_REVERSED or Conflict"

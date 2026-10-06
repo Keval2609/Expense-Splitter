@@ -25,6 +25,7 @@ coverage.xml
 .agents/
 doc/
 docs/plans/
+.codebase-memory/
 
 .DS_Store
 Thumbs.db
@@ -36,4 +37,4 @@ postgres_data/
 
 locust_report*.html
 *.csv
-!seed/*.csv
+!seed/*.csv*.db

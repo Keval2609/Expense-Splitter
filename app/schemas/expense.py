@@ -1,13 +1,13 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.split_engine.types import SplitType
 
 
 class ExpenseCreate(BaseModel):
     payer_id: int
-    amount_minor: int
+    amount_minor: int = Field(..., gt=0)
     split_type: SplitType
     description: str
     # spec can be a dict (for exact, percentage, shares) or list (for equal)

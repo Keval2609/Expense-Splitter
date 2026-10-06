@@ -7,6 +7,8 @@ def split(
     if split_type == SplitType.EXACT:
         if not isinstance(spec, dict):
             raise ValueError("Exact split requires a dictionary of amounts")
+        if any(v < 0 for v in spec.values()):
+            raise ValueError("Exact amounts cannot be negative")
         if sum(spec.values()) != total:
             raise ValueError("Exact amounts must sum to the total")
         return spec
@@ -22,6 +24,8 @@ def split(
     elif split_type == SplitType.PERCENTAGE:
         if not isinstance(spec, dict):
             raise ValueError("Percentage split requires a dictionary")
+        if any(v < 0 for v in spec.values()):
+            raise ValueError("Percentage basis points cannot be negative")
         if sum(spec.values()) != 10000:
             raise ValueError("Percentage basis points must sum to 10000")
         return _split_by_weights(total, spec)
