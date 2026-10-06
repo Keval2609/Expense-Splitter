@@ -26,6 +26,7 @@ coverage.xml
 doc/
 docs/plans/
 .codebase-memory/
+*.db
 
 .DS_Store
 Thumbs.db
