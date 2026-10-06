@@ -24,7 +24,7 @@ coverage.xml
 *.swp
 .agents/
 doc/
-docs/plans/
+docs/
 .codebase-memory/
 *.db
 
