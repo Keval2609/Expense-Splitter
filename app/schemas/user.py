@@ -31,3 +31,14 @@ class TokenResponse(BaseModel):
 
 class UserRegistrationResponse(UserResponse):
     access_token: str
+
+
+class UserTransactionItem(BaseModel):
+    id: int
+    kind: str  # "expense", "reversal", "settlement"
+    group_id: int
+    description: str | None = None
+    amount_minor: int
+    user_net_impact_minor: int
+    created_at: datetime
+
