@@ -313,6 +313,25 @@ def edit_expense(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot edit a reversal"
         )
 
+    request_hash = hashlib.sha256(
+        json.dumps(expense_in.model_dump(), sort_keys=True).encode()
+    ).hexdigest()
+
+    existing_new = (
+        db.query(Expense)
+        .options(joinedload(Expense.splits))
+        .filter(
+            Expense.group_id == group_id, Expense.idempotency_key == idempotency_key
+        )
+        .first()
+    )
+    if existing_new:
+        if existing_new.request_hash != request_hash:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="IDEMPOTENCY_KEY_REUSED"
+            )
+        return existing_new
+
     already_reversed = (
         db.query(Expense).filter(Expense.reverses_id == expense_id).first()
     )
