@@ -9,6 +9,12 @@ class UserCreate(BaseModel):
     password: str
 
 
+class UserUpdate(BaseModel):
+    display_name: str | None = None
+    password: str | None = None
+
+
+
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

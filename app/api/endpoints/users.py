@@ -12,6 +12,7 @@ from app.schemas.user import (
     UserCreate,
     UserRegistrationResponse,
     UserResponse,
+    UserUpdate,
 )
 from app.services.auth import create_access_token, hash_password, verify_password
 
@@ -87,3 +88,21 @@ def login(
 @router.get("/me", response_model=UserResponse)
 def read_users_me(current_user: User = Depends(get_current_user)):
     return current_user
+
+
+@router.patch("/me", response_model=UserResponse)
+def update_user_me(
+    user_in: UserUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if user_in.display_name is not None:
+        current_user.display_name = user_in.display_name
+    if user_in.password is not None:
+        current_user.password_hash = hash_password(user_in.password)
+
+    db.add(current_user)
+    db.commit()
+    db.refresh(current_user)
+    return current_user
+

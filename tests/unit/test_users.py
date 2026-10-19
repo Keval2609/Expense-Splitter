@@ -81,3 +81,61 @@ def test_read_users_me(client: TestClient):
     assert response.status_code == 200
     data = response.json()
     assert data["display_name"] == "testuser5"
+
+
+def test_update_user_profile_display_name(client: TestClient):
+    reg = client.post(
+        "/api/users/register",
+        json={
+            "display_name": "Old Name",
+            "email": "update1@example.com",
+            "password": "password123",
+        },
+    )
+    token = reg.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    update_res = client.patch(
+        "/api/users/me",
+        json={"display_name": "New Name"},
+        headers=headers,
+    )
+    assert update_res.status_code == 200
+    data = update_res.json()
+    assert data["display_name"] == "New Name"
+    assert data["email"] == "update1@example.com"
+
+
+def test_update_user_profile_password(client: TestClient):
+    reg = client.post(
+        "/api/users/register",
+        json={
+            "display_name": "User Pwd",
+            "email": "update2@example.com",
+            "password": "oldpassword123",
+        },
+    )
+    token = reg.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    update_res = client.patch(
+        "/api/users/me",
+        json={"password": "newpassword123"},
+        headers=headers,
+    )
+    assert update_res.status_code == 200
+
+    # Old password should now fail login
+    login_old = client.post(
+        "/api/users/login",
+        data={"username": "update2@example.com", "password": "oldpassword123"},
+    )
+    assert login_old.status_code == 401
+
+    # New password should succeed
+    login_new = client.post(
+        "/api/users/login",
+        data={"username": "update2@example.com", "password": "newpassword123"},
+    )
+    assert login_new.status_code == 200
+
