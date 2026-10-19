@@ -128,9 +128,11 @@ Open your browser and navigate to:
 
 | Area | Method | Endpoint |
 | --- | --- | --- |
-| Auth | `POST` | `/api/users/register` |
-| Auth | `POST` | `/api/users/login` |
-| Auth | `GET` | `/api/users/me` |
+| Auth & Users | `POST` | `/api/users/register` |
+| Auth & Users | `POST` | `/api/users/login` |
+| Auth & Users | `GET` | `/api/users/me` |
+| Auth & Users | `PATCH` | `/api/users/me` |
+| Auth & Users | `GET` | `/api/users/me/transactions` |
 | Groups | `POST` | `/api/groups` |
 | Groups | `GET` | `/api/groups` |
 | Groups | `GET` | `/api/groups/{group_id}` |
@@ -142,6 +144,7 @@ Open your browser and navigate to:
 | Settlements | `POST` | `/api/groups/{group_id}/settlements` |
 | Settlements | `GET` | `/api/groups/{group_id}/settlements` |
 | Balances | `GET` | `/api/groups/{group_id}/balances` |
+| Balances | `GET` | `/api/groups/{group_id}/balances/pairwise` |
 | Simplify | `GET` | `/api/groups/{group_id}/simplify` |
 
 ### Typical Flow
