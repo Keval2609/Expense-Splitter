@@ -1,11 +1,11 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class SettlementCreate(BaseModel):
     to_user: int
-    amount_minor: int
+    amount_minor: int = Field(gt=0)
 
 
 class SettlementResponse(BaseModel):

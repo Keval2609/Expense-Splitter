@@ -7,6 +7,7 @@ from app.models.group import GroupMember
 from app.models.settlement import Settlement
 from app.models.user import User
 from app.schemas.settlement import SettlementCreate, SettlementResponse
+from app.services.idempotency import fingerprint, replay_or_conflict
 
 router = APIRouter()
 
@@ -24,6 +25,7 @@ def create_settlement(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    request_hash = fingerprint(settlement_in.model_dump(mode="json"))
     from_member = (
         db.query(GroupMember)
         .filter(
@@ -55,12 +57,26 @@ def create_settlement(
             detail="Cannot settle with yourself",
         )
 
+    existing = (
+        db.query(Settlement)
+        .filter(
+            Settlement.group_id == group_id,
+            Settlement.from_user == current_user.id,
+            Settlement.idempotency_key == idempotency_key,
+        )
+        .first()
+    )
+    replay = replay_or_conflict(existing, request_hash, response)
+    if replay is not None:
+        return replay
+
     new_settlement = Settlement(
         group_id=group_id,
         from_user=current_user.id,
         to_user=settlement_in.to_user,
         amount_minor=settlement_in.amount_minor,
         idempotency_key=idempotency_key,
+        request_hash=request_hash,
     )
 
     try:
@@ -73,16 +89,15 @@ def create_settlement(
             db.query(Settlement)
             .filter(
                 Settlement.group_id == group_id,
+                Settlement.from_user == current_user.id,
                 Settlement.idempotency_key == idempotency_key,
             )
             .first()
         )
-        if existing:
-            response.status_code = status.HTTP_200_OK
-            return existing
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="Integrity error"
-        )
+        replay = replay_or_conflict(existing, request_hash, response)
+        if replay is not None:
+            return replay
+        raise
 
     return new_settlement
 

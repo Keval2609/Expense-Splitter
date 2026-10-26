@@ -1,51 +1,280 @@
+import random
 import uuid
 
+from gevent.lock import Semaphore
 from locust import HttpUser, between, task
+from locust.exception import StopUser
+
+OK_STATUSES = (200, 201)
+
+_shared = {}
+_shared_lock = Semaphore()
+
+
+def register(client):
+    email = f"locust_{uuid.uuid4().hex[:12]}@test.com"
+    with client.post(
+        "/api/users/register",
+        json={"email": email, "password": "Password123!", "display_name": "Locust User"},
+        name="/api/users/register",
+        catch_response=True,
+    ) as res:
+        if res.status_code not in OK_STATUSES:
+            res.failure(f"register failed: {res.status_code} {getattr(res, 'error', '')!r}")
+            return None
+        try:
+            data = res.json()
+            return {
+                "headers": {"Authorization": f"Bearer {data['access_token']}"},
+                "user_id": data["id"],
+            }
+        except (ValueError, KeyError) as exc:
+            res.failure(f"register response malformed: {exc!r}")
+            return None
+
+
+def create_group(client, headers, name):
+    with client.post(
+        "/api/groups",
+        json={"name": name},
+        headers=headers,
+        name="/api/groups",
+        catch_response=True,
+    ) as res:
+        if res.status_code not in OK_STATUSES:
+            res.failure(f"create group failed: {res.status_code}")
+            return None
+        try:
+            return res.json()["id"]
+        except (ValueError, KeyError) as exc:
+            res.failure(f"group response malformed: {exc!r}")
+            return None
+
+
+def join_shared_group(client, user_id):
+    with _shared_lock:
+        if "group_id" not in _shared:
+            auth = register(client)
+            if auth is not None:
+                group_id = create_group(client, auth["headers"], "Locust Shared Group")
+                if group_id is not None:
+                    _shared.update(auth)
+                    _shared["group_id"] = group_id
+                    _shared["member_ids"] = [auth["user_id"]]
+
+        if "group_id" in _shared and user_id not in _shared.get("member_ids", []):
+            # Add user to the shared group using creator's headers
+            res = client.post(
+                f"/api/groups/{_shared['group_id']}/members",
+                json={"user_id": user_id},
+                headers=_shared["headers"],
+                name="/api/groups/[shared]/members",
+            )
+            if res.status_code in OK_STATUSES:
+                _shared["member_ids"].append(user_id)
+
+        return _shared
+
+
+def safe_id(response):
+    try:
+        return response.json().get("id")
+    except (ValueError, AttributeError):
+        return None
+
+
+def expense_payload(payer_id, participant_ids=None):
+    if not participant_ids:
+        participant_ids = [payer_id]
+    amount = 100 * len(participant_ids)
+    return {
+        "payer_id": payer_id,
+        "amount_minor": amount,
+        "split_type": "equal",
+        "description": "Load test expense",
+        "spec": participant_ids,
+    }
 
 
 class ExpenseUser(HttpUser):
     wait_time = between(1, 3)
 
     def on_start(self):
-        # Register a unique user
-        email = f"locust_{uuid.uuid4()}@test.com"
-        res = self.client.post(
-            "/api/users/register", json={"email": email, "password": "pass"}
-        )
-        if res.status_code == 200:
-            self.token = res.json()["access_token"]
-            self.headers = {"Authorization": f"Bearer {self.token}"}
-            self.user_id = res.json()["id"]
+        auth = register(self.client)
+        if auth is None:
+            raise StopUser()
+        self.headers = auth["headers"]
+        self.user_id = auth["user_id"]
 
-            # Create a group for them
-            g_res = self.client.post(
-                "/api/groups/",
-                json={"name": "Locust Group", "currency": "USD"},
-                headers=self.headers,
-            )
-            self.group_id = g_res.json()["id"]
-        else:
-            self.headers = {}
-            self.group_id = None
+        # Create personal group
+        self.group_id = create_group(self.client, self.headers, f"User {self.user_id} Group")
+        if self.group_id is None:
+            raise StopUser()
 
-    @task(3)  # Weight 3 - Read heavy
-    def get_balances(self):
-        if self.group_id:
-            self.client.get(
-                f"/api/groups/{self.group_id}/balances", headers=self.headers
-            )
-
-    @task(1)  # Weight 1 - Write
-    def post_expense(self):
-        if self.group_id:
-            payload = {
-                "description": "Load test expense",
-                "amount_minor": 100,
-                "splits": [{"user_id": self.user_id, "amount_minor": 100}],
-            }
-            req_headers = {**self.headers, "Idempotency-Key": str(uuid.uuid4())}
+        # Register and add a secondary peer into personal group for multi-user tests (settlements, pairwise)
+        peer_auth = register(self.client)
+        if peer_auth:
+            self.peer_id = peer_auth["user_id"]
             self.client.post(
-                f"/api/groups/{self.group_id}/expenses",
-                json=payload,
-                headers=req_headers,
+                f"/api/groups/{self.group_id}/members",
+                json={"user_id": self.peer_id},
+                headers=self.headers,
+                name="/api/groups/[id]/members",
             )
+        else:
+            self.peer_id = None
+
+        # Join the shared multi-user pool
+        self.shared = join_shared_group(self.client, self.user_id)
+
+    @task(4)
+    def get_balances(self):
+        """Read personal group balances and verify zero-sum invariant."""
+        with self.client.get(
+            f"/api/groups/{self.group_id}/balances",
+            headers=self.headers,
+            name="/api/groups/[id]/balances",
+            catch_response=True,
+        ) as res:
+            if res.status_code == 200:
+                try:
+                    balances = res.json()
+                    net_sum = sum(b.get("net_balance", 0) for b in balances)
+                    if net_sum != 0:
+                        res.failure(f"Zero-sum invariant broken: net sum = {net_sum}")
+                    else:
+                        res.success()
+                except Exception as exc:
+                    res.failure(f"Malformed balances response: {exc}")
+            else:
+                res.failure(f"Failed with status {res.status_code}")
+
+    @task(2)
+    def get_pairwise_balances(self):
+        """Query pairwise balances endpoint."""
+        self.client.get(
+            f"/api/groups/{self.group_id}/balances/pairwise",
+            headers=self.headers,
+            name="/api/groups/[id]/balances/pairwise",
+        )
+
+    @task(2)
+    def get_simplify(self):
+        """Invoke debt simplification algorithm (CPU-heavy path)."""
+        self.client.get(
+            f"/api/groups/{self.group_id}/simplify",
+            headers=self.headers,
+            name="/api/groups/[id]/simplify",
+        )
+
+    @task(3)
+    def post_expense(self):
+        """Post a split expense in the user's group."""
+        participants = [self.user_id]
+        if self.peer_id:
+            participants.append(self.peer_id)
+
+        self.client.post(
+            f"/api/groups/{self.group_id}/expenses",
+            json=expense_payload(self.user_id, participants),
+            headers={**self.headers, "Idempotency-Key": str(uuid.uuid4())},
+            name="/api/groups/[id]/expenses",
+        )
+
+    @task(1)
+    def post_duplicate_expense(self):
+        """Exercise idempotency: sending identical key returns 200 and matches original ID."""
+        url = f"/api/groups/{self.group_id}/expenses"
+        headers = {**self.headers, "Idempotency-Key": str(uuid.uuid4())}
+        payload = expense_payload(self.user_id, [self.user_id])
+
+        first = self.client.post(
+            url,
+            json=payload,
+            headers=headers,
+            name="/api/groups/[id]/expenses (idempotency initial)",
+        )
+        with self.client.post(
+            url,
+            json=payload,
+            headers=headers,
+            name="/api/groups/[id]/expenses (idempotency replay)",
+            catch_response=True,
+        ) as second:
+            if second.status_code >= 500:
+                second.failure(f"Replay returned {second.status_code}")
+                return
+            if second.status_code != 200:
+                second.failure(f"Expected 200 on idempotent replay, got {second.status_code}")
+                return
+
+            first_id = safe_id(first) if first.status_code in OK_STATUSES else None
+            second_id = safe_id(second) if second.status_code in OK_STATUSES else None
+            if first_id is not None and second_id is not None and first_id != second_id:
+                second.failure("Replayed Idempotency-Key created a second expense!")
+                return
+            second.success()
+
+    @task(2)
+    def post_shared_expense(self):
+        """Post expense to the multi-user shared group with random co-members."""
+        if "group_id" not in self.shared:
+            return
+        members = self.shared.get("member_ids", [self.user_id])
+        # Pick up to 3 participants from the group
+        sample_size = min(len(members), 3)
+        participants = random.sample(members, sample_size)
+        if self.user_id not in participants:
+            participants[0] = self.user_id
+
+        self.client.post(
+            f"/api/groups/{self.shared['group_id']}/expenses",
+            json=expense_payload(self.user_id, participants),
+            headers={**self.headers, "Idempotency-Key": str(uuid.uuid4())},
+            name="/api/groups/[shared]/expenses",
+        )
+
+    @task(2)
+    def get_shared_balances(self):
+        """Read shared group balances and verify zero-sum invariant across concurrent writers."""
+        if "group_id" not in self.shared:
+            return
+        with self.client.get(
+            f"/api/groups/{self.shared['group_id']}/balances",
+            headers=self.headers,
+            name="/api/groups/[shared]/balances",
+            catch_response=True,
+        ) as res:
+            if res.status_code == 200:
+                try:
+                    balances = res.json()
+                    net_sum = sum(b.get("net_balance", 0) for b in balances)
+                    if net_sum != 0:
+                        res.failure(f"Shared group zero-sum invariant broken: sum = {net_sum}")
+                    else:
+                        res.success()
+                except Exception as exc:
+                    res.failure(f"Malformed shared balances response: {exc}")
+            else:
+                res.failure(f"Shared balances failed with {res.status_code}")
+
+    @task(1)
+    def settlements_flow(self):
+        """Test settlement creation and retrieval."""
+        if not self.peer_id:
+            return
+        settle_payload = {
+            "to_user": self.peer_id,
+            "amount_minor": 50,
+        }
+        self.client.post(
+            f"/api/groups/{self.group_id}/settlements",
+            json=settle_payload,
+            headers={**self.headers, "Idempotency-Key": str(uuid.uuid4())},
+            name="/api/groups/[id]/settlements (create)",
+        )
+        self.client.get(
+            f"/api/groups/{self.group_id}/settlements",
+            headers=self.headers,
+            name="/api/groups/[id]/settlements (list)",
+        )

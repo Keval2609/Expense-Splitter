@@ -1,5 +1,3 @@
-import hashlib
-import json
 import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
@@ -11,9 +9,81 @@ from app.models.expense import Expense, ExpenseSplit
 from app.models.group import GroupMember
 from app.models.user import User
 from app.schemas.expense import ExpenseCreate, ExpenseResponse
+from app.services.idempotency import fingerprint, replay_or_conflict
 from app.split_engine.core import split
 
 router = APIRouter()
+
+
+def validate_expense_membership_and_splits(
+    db: Session, group_id: int, expense_in: ExpenseCreate
+) -> dict[int, int]:
+    payer_is_member = (
+        db.query(GroupMember)
+        .filter(
+            GroupMember.group_id == group_id,
+            GroupMember.user_id == expense_in.payer_id,
+        )
+        .first()
+    )
+    if payer_is_member is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Payer is not a member of the group",
+        )
+
+    try:
+        split_amounts = split(
+            expense_in.amount_minor, expense_in.split_type, expense_in.spec
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    participant_ids = list(split_amounts)
+    participant_count = (
+        db.query(GroupMember)
+        .filter(
+            GroupMember.group_id == group_id,
+            GroupMember.user_id.in_(participant_ids),
+        )
+        .count()
+    )
+    if participant_count != len(participant_ids):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="One or more participants are not members of the group",
+        )
+    return split_amounts
+
+
+def add_splits(db: Session, expense_id: int, split_amounts: dict[int, int]) -> None:
+    for user_id, share in split_amounts.items():
+        if share > 0:
+            db.add(ExpenseSplit(expense_id=expense_id, user_id=user_id, share_minor=share))
+
+
+def add_reversal(db: Session, original: Expense, created_by: int) -> Expense:
+    reversal = Expense(
+        group_id=original.group_id,
+        payer_id=original.payer_id,
+        amount_minor=original.amount_minor,
+        kind="reversal",
+        split_type=original.split_type,
+        description=f"Reversal of {original.description}",
+        reverses_id=original.id,
+        idempotency_key=f"reversal_{original.idempotency_key}_{uuid.uuid4()}",
+        idempotency_scope="internal_reversal",
+        request_hash=fingerprint({"reverses_id": original.id}),
+        created_by=created_by,
+    )
+    db.add(reversal)
+    db.flush()
+    add_splits(
+        db,
+        reversal.id,
+        {split_record.user_id: split_record.share_minor for split_record in original.splits},
+    )
+    return reversal
 
 
 @router.get("/{group_id}/expenses", response_model=list[ExpenseResponse])
@@ -73,65 +143,23 @@ def create_expense(
             status_code=status.HTTP_403_FORBIDDEN, detail="Not a member of this group"
         )
 
-    # Verify payer is a member
-    payer_member = (
-        db.query(GroupMember)
-        .filter(
-            GroupMember.group_id == group_id, GroupMember.user_id == expense_in.payer_id
-        )
-        .first()
-    )
-    if not payer_member:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Payer is not a member of the group",
-        )
-
-    # Calculate splits
-    try:
-        split_amounts = split(
-            expense_in.amount_minor, expense_in.split_type, expense_in.spec
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-
-    # Verify all participants are members
-    participant_ids = list(split_amounts.keys())
-    members = (
-        db.query(GroupMember)
-        .filter(
-            GroupMember.group_id == group_id, GroupMember.user_id.in_(participant_ids)
-        )
-        .all()
-    )
-    if len(members) != len(participant_ids):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="One or more participants are not members of the group",
-        )
-
-    # Make request hash to satisfy not-null DB constraint
-    request_hash = hashlib.sha256(
-        json.dumps(expense_in.model_dump(), sort_keys=True).encode()
-    ).hexdigest()
+    split_amounts = validate_expense_membership_and_splits(db, group_id, expense_in)
+    request_hash = fingerprint(expense_in.model_dump(mode="json"))
 
     existing = (
         db.query(Expense)
         .options(joinedload(Expense.splits))
         .filter(
-            Expense.group_id == group_id, Expense.idempotency_key == idempotency_key
+            Expense.group_id == group_id,
+            Expense.idempotency_scope == "create_expense",
+            Expense.idempotency_key == idempotency_key,
         )
         .first()
     )
 
-    if existing:
-        if existing.request_hash != request_hash:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="IDEMPOTENCY_KEY_REUSED",
-            )
-        response.status_code = status.HTTP_200_OK
-        return existing
+    replay = replay_or_conflict(existing, request_hash, response)
+    if replay is not None:
+        return replay
 
     new_expense = Expense(
         group_id=group_id,
@@ -141,6 +169,7 @@ def create_expense(
         split_type=expense_in.split_type,
         description=expense_in.description,
         idempotency_key=idempotency_key,
+        idempotency_scope="create_expense",
         request_hash=request_hash,
         created_by=current_user.id,
     )
@@ -155,27 +184,18 @@ def create_expense(
             db.query(Expense)
             .options(joinedload(Expense.splits))
             .filter(
-                Expense.group_id == group_id, Expense.idempotency_key == idempotency_key
+                Expense.group_id == group_id,
+                Expense.idempotency_scope == "create_expense",
+                Expense.idempotency_key == idempotency_key,
             )
             .first()
         )
-        if existing is None:
-            raise
-        if existing.request_hash != request_hash:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="IDEMPOTENCY_KEY_REUSED",
-            )
-        response.status_code = status.HTTP_200_OK
-        return existing
+        replay = replay_or_conflict(existing, request_hash, response)
+        if replay is not None:
+            return replay
+        raise
 
-    for user_id, share in split_amounts.items():
-        if share > 0:  # Optimization: skip 0 share records
-            db.add(
-                ExpenseSplit(
-                    expense_id=new_expense.id, user_id=user_id, share_minor=share
-                )
-            )
+    add_splits(db, new_expense.id, split_amounts)
 
     db.commit()
     db.refresh(new_expense)
@@ -232,35 +252,9 @@ def delete_expense(
             status_code=status.HTTP_409_CONFLICT, detail="ALREADY_REVERSED"
         )
 
-    request_hash_payload = f"reversal_{original.id}_{uuid.uuid4()}"
-    request_hash = hashlib.sha256(request_hash_payload.encode()).hexdigest()
-
-    reversal = Expense(
-        group_id=group_id,
-        payer_id=original.payer_id,
-        amount_minor=original.amount_minor,
-        kind="reversal",
-        split_type=original.split_type,
-        description=f"Reversal of {original.description}",
-        reverses_id=original.id,
-        idempotency_key=f"reversal_{original.idempotency_key}_{uuid.uuid4()}",
-        request_hash=request_hash,
-        created_by=current_user.id,
-    )
-
     try:
         with db.begin_nested():
-            db.add(reversal)
-            db.flush()
-
-            for split_record in original.splits:
-                db.add(
-                    ExpenseSplit(
-                        expense_id=reversal.id,
-                        user_id=split_record.user_id,
-                        share_minor=split_record.share_minor,
-                    )
-                )
+            reversal = add_reversal(db, original, current_user.id)
     except IntegrityError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="ALREADY_REVERSED"
@@ -283,6 +277,7 @@ def edit_expense(
     group_id: int,
     expense_id: int,
     expense_in: ExpenseCreate,
+    response: Response,
     idempotency_key: str = Header(..., alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -313,24 +308,22 @@ def edit_expense(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot edit a reversal"
         )
 
-    request_hash = hashlib.sha256(
-        json.dumps(expense_in.model_dump(), sort_keys=True).encode()
-    ).hexdigest()
+    scope = f"edit_expense:{expense_id}"
+    request_hash = fingerprint(expense_in.model_dump(mode="json"))
 
     existing_new = (
         db.query(Expense)
         .options(joinedload(Expense.splits))
         .filter(
-            Expense.group_id == group_id, Expense.idempotency_key == idempotency_key
+            Expense.group_id == group_id,
+            Expense.idempotency_scope == scope,
+            Expense.idempotency_key == idempotency_key,
         )
         .first()
     )
-    if existing_new:
-        if existing_new.request_hash != request_hash:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT, detail="IDEMPOTENCY_KEY_REUSED"
-            )
-        return existing_new
+    replay = replay_or_conflict(existing_new, request_hash, response)
+    if replay is not None:
+        return replay
 
     already_reversed = (
         db.query(Expense).filter(Expense.reverses_id == expense_id).first()
@@ -340,62 +333,7 @@ def edit_expense(
             status_code=status.HTTP_409_CONFLICT, detail="ALREADY_REVERSED"
         )
 
-    # Verify payer is a member
-    payer_member = (
-        db.query(GroupMember)
-        .filter(
-            GroupMember.group_id == group_id, GroupMember.user_id == expense_in.payer_id
-        )
-        .first()
-    )
-    if not payer_member:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Payer is not a member of the group",
-        )
-
-    # Calculate splits
-    try:
-        split_amounts = split(
-            expense_in.amount_minor, expense_in.split_type, expense_in.spec
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-
-    # Verify all participants are members
-    participant_ids = list(split_amounts.keys())
-    members = (
-        db.query(GroupMember)
-        .filter(
-            GroupMember.group_id == group_id, GroupMember.user_id.in_(participant_ids)
-        )
-        .all()
-    )
-    if len(members) != len(participant_ids):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="One or more participants are not members of the group",
-        )
-
-    request_hash = hashlib.sha256(
-        json.dumps(expense_in.model_dump(), sort_keys=True).encode()
-    ).hexdigest()
-
-    reversal_hash_payload = f"reversal_{original.id}_{uuid.uuid4()}"
-    reversal_hash = hashlib.sha256(reversal_hash_payload.encode()).hexdigest()
-
-    reversal = Expense(
-        group_id=group_id,
-        payer_id=original.payer_id,
-        amount_minor=original.amount_minor,
-        kind="reversal",
-        split_type=original.split_type,
-        description=f"Reversal of {original.description}",
-        reverses_id=original.id,
-        idempotency_key=f"reversal_{original.idempotency_key}_{uuid.uuid4()}",
-        request_hash=reversal_hash,
-        created_by=current_user.id,
-    )
+    split_amounts = validate_expense_membership_and_splits(db, group_id, expense_in)
 
     new_expense = Expense(
         group_id=group_id,
@@ -405,51 +343,33 @@ def edit_expense(
         split_type=expense_in.split_type,
         description=expense_in.description,
         idempotency_key=idempotency_key,
+        idempotency_scope=scope,
         request_hash=request_hash,
         created_by=current_user.id,
     )
 
     try:
         with db.begin_nested():
-            # Add reversal
-            db.add(reversal)
-            db.flush()
-            for split_record in original.splits:
-                db.add(
-                    ExpenseSplit(
-                        expense_id=reversal.id,
-                        user_id=split_record.user_id,
-                        share_minor=split_record.share_minor,
-                    )
-                )
+            add_reversal(db, original, current_user.id)
 
             # Add new expense
             db.add(new_expense)
             db.flush()
-            for user_id, share in split_amounts.items():
-                if share > 0:
-                    db.add(
-                        ExpenseSplit(
-                            expense_id=new_expense.id,
-                            user_id=user_id,
-                            share_minor=share,
-                        )
-                    )
+            add_splits(db, new_expense.id, split_amounts)
     except IntegrityError:
         existing_new = (
             db.query(Expense)
             .options(joinedload(Expense.splits))
             .filter(
-                Expense.group_id == group_id, Expense.idempotency_key == idempotency_key
+                Expense.group_id == group_id,
+                Expense.idempotency_scope == scope,
+                Expense.idempotency_key == idempotency_key,
             )
             .first()
         )
-        if existing_new:
-            if existing_new.request_hash != request_hash:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT, detail="IDEMPOTENCY_KEY_REUSED"
-                )
-            return existing_new
+        replay = replay_or_conflict(existing_new, request_hash, response)
+        if replay is not None:
+            return replay
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="ALREADY_REVERSED or Conflict"
         )

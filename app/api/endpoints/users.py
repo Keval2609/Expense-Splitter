@@ -2,7 +2,8 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import String, case, cast, func, literal, or_, select, union_all
+from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
 from app.config import settings
@@ -117,80 +118,72 @@ def get_my_transactions(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    items = []
-
-    # 1. Expenses where user is payer or participant
-    participant_expense_ids = (
-        db.query(ExpenseSplit.expense_id)
-        .filter(ExpenseSplit.user_id == current_user.id)
+    user_share = (
+        select(ExpenseSplit.share_minor)
+        .where(
+            ExpenseSplit.expense_id == Expense.id,
+            ExpenseSplit.user_id == current_user.id,
+        )
         .scalar_subquery()
     )
-
-    expenses = (
-        db.query(Expense)
-        .options(joinedload(Expense.splits))
-        .filter(
-            (Expense.payer_id == current_user.id)
-            | (Expense.id.in_(participant_expense_ids))
+    expense_net_impact = (
+        case((Expense.payer_id == current_user.id, Expense.amount_minor), else_=0)
+        - func.coalesce(user_share, 0)
+    ) * case((Expense.kind == "expense", 1), else_=-1)
+    expenses = select(
+        Expense.id.label("id"),
+        Expense.kind.label("kind"),
+        Expense.group_id.label("group_id"),
+        Expense.description.label("description"),
+        Expense.amount_minor.label("amount_minor"),
+        expense_net_impact.label("user_net_impact_minor"),
+        Expense.created_at.label("created_at"),
+    ).where(
+        or_(
+            Expense.payer_id == current_user.id,
+            Expense.id.in_(
+                select(ExpenseSplit.expense_id).where(
+                    ExpenseSplit.user_id == current_user.id
+                )
+            ),
         )
-        .all()
     )
-
-    for exp in expenses:
-        sign = 1 if exp.kind == "expense" else -1
-        paid = exp.amount_minor if exp.payer_id == current_user.id else 0
-        share = 0
-        for s in exp.splits:
-            if s.user_id == current_user.id:
-                share = s.share_minor
-                break
-        net_impact = (paid - share) * sign
-
-        items.append(
-            {
-                "id": exp.id,
-                "kind": exp.kind,
-                "group_id": exp.group_id,
-                "description": exp.description,
-                "amount_minor": exp.amount_minor,
-                "user_net_impact_minor": net_impact,
-                "created_at": exp.created_at,
-            }
-        )
-
-    # 2. Settlements where user is from_user or to_user
-    settlements = (
-        db.query(Settlement)
-        .filter(
-            (Settlement.from_user == current_user.id)
-            | (Settlement.to_user == current_user.id)
-        )
-        .all()
+    settlement_description = case(
+        (
+            Settlement.from_user == current_user.id,
+            literal("Settlement paid to user ") + cast(Settlement.to_user, String),
+        ),
+        else_=literal("Settlement received from user ")
+        + cast(Settlement.from_user, String),
     )
-
-    for st in settlements:
-        if st.from_user == current_user.id:
-            net_impact = st.amount_minor
-            desc = f"Settlement paid to user {st.to_user}"
-        else:
-            net_impact = -st.amount_minor
-            desc = f"Settlement received from user {st.from_user}"
-
-        items.append(
-            {
-                "id": st.id,
-                "kind": "settlement",
-                "group_id": st.group_id,
-                "description": desc,
-                "amount_minor": st.amount_minor,
-                "user_net_impact_minor": net_impact,
-                "created_at": st.created_at,
-            }
+    settlements = select(
+        Settlement.id.label("id"),
+        literal("settlement").label("kind"),
+        Settlement.group_id.label("group_id"),
+        settlement_description.label("description"),
+        Settlement.amount_minor.label("amount_minor"),
+        case(
+            (Settlement.from_user == current_user.id, Settlement.amount_minor),
+            else_=-Settlement.amount_minor,
+        ).label("user_net_impact_minor"),
+        Settlement.created_at.label("created_at"),
+    ).where(
+        or_(
+            Settlement.from_user == current_user.id,
+            Settlement.to_user == current_user.id,
         )
-
-    # Sort chronologically descending
-    items.sort(key=lambda x: x["created_at"], reverse=True)
-
-    return items[offset : offset + limit]
+    )
+    transactions = union_all(expenses, settlements).subquery()
+    rows = db.execute(
+        select(transactions)
+        .order_by(
+            transactions.c.created_at.desc(),
+            transactions.c.kind.asc(),
+            transactions.c.id.desc(),
+        )
+        .offset(offset)
+        .limit(limit)
+    ).all()
+    return [dict(row._mapping) for row in rows]
 
 

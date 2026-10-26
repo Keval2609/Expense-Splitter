@@ -22,13 +22,17 @@ class Settlement(Base):
     to_user = Column(BigInteger, ForeignKey("users.id"))
     amount_minor = Column(BigInteger, nullable=False)
     idempotency_key = Column(String, nullable=False)
+    request_hash = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
         CheckConstraint("amount_minor > 0", name="chk_settlement_amount_positive"),
         CheckConstraint("from_user != to_user", name="chk_from_user_not_to_user"),
         UniqueConstraint(
-            "group_id", "idempotency_key", name="uq_settlement_group_idempotency"
+            "group_id",
+            "from_user",
+            "idempotency_key",
+            name="uq_settlement_group_sender_idempotency",
         ),
         Index(
             "ix_settlements_group_id_covering",

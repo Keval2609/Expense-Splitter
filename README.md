@@ -78,6 +78,7 @@ Configure the following variables in your `.env` file:
 | -------------- | ---------------------------- | ---------------------------------------------------- |
 | `DATABASE_URL` | PostgreSQL connection string | `postgresql://postgres:postgres@localhost:5433/expense_splitter` |
 | `JWT_SECRET`   | Secret key for JWT signing   | `your_super_secret_key_here`                         |
+| `TEST_DATABASE_URL` | Dedicated disposable database for pytest | `postgresql://postgres:postgres@localhost:5433/expense_splitter_test` |
 
 ### 4. Database Setup
 
@@ -290,6 +291,8 @@ erDiagram
 The project uses `pytest` for the testing framework, including robust integration tests, property-based tests via `hypothesis`, and concurrency simulations.
 
 ### Running Tests
+
+Create a dedicated `expense_splitter_test` database and set `TEST_DATABASE_URL`. The test suite refuses to run against the development database and truncates the test database between tests.
 
 ```bash
 # Run all tests

@@ -29,6 +29,7 @@ class Expense(Base):
         BigInteger, ForeignKey("expenses.id"), unique=True, nullable=True
     )
     idempotency_key = Column(String, nullable=False)
+    idempotency_scope = Column(String, nullable=False, server_default="create_expense")
     request_hash = Column(String, nullable=False)
     created_by = Column(BigInteger, ForeignKey("users.id"))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -44,7 +45,10 @@ class Expense(Base):
             name="chk_reversal_has_reverses_id",
         ),
         UniqueConstraint(
-            "group_id", "idempotency_key", name="uq_expense_group_idempotency"
+            "group_id",
+            "idempotency_scope",
+            "idempotency_key",
+            name="uq_expense_group_scope_idempotency",
         ),
         Index(
             "ix_expenses_group_id_created_at_desc", "group_id", text("created_at DESC")
