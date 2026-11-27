@@ -39,3 +39,4 @@ postgres_data/
 locust_report*.html
 *.csv
 !seed/*.csv*.db
+perf/
