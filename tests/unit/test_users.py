@@ -217,5 +217,3 @@ def test_get_my_transactions(client: TestClient):
     assert res2.status_code == 200
     txs2 = res2.json()
     assert len(txs2) == 2
-
-

@@ -86,7 +86,9 @@ def test_settlement_idempotency_rejects_changed_payload_and_legacy_replays(
     assert legacy.json()["detail"] == "IDEMPOTENCY_KEY_REUSED"
 
 
-def test_settlement_amount_must_be_positive(client, user_token_headers, group_with_members):
+def test_settlement_amount_must_be_positive(
+    client, user_token_headers, group_with_members
+):
     headers, _ = user_token_headers
     group_id = group_with_members["id"]
     receiver_id = group_with_members["members"][1].id

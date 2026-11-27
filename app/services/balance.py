@@ -91,11 +91,7 @@ def compute_pairwise_balances(
                 pair_debts[(participant, payer)] -= share
 
     # 2. Tally settlements
-    settlements = (
-        db.query(Settlement)
-        .filter(Settlement.group_id == group_id)
-        .all()
-    )
+    settlements = db.query(Settlement).filter(Settlement.group_id == group_id).all()
     for st in settlements:
         from_u = st.from_user
         to_u = st.to_user
@@ -116,4 +112,3 @@ def compute_pairwise_balances(
                     }
                 )
     return result
-

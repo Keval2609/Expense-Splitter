@@ -18,7 +18,9 @@ TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or settings.TEST_DATABAS
 if not TEST_DATABASE_URL:
     raise RuntimeError("TEST_DATABASE_URL must point to a dedicated test database.")
 if TEST_DATABASE_URL == settings.DATABASE_URL or "_test" not in TEST_DATABASE_URL:
-    raise RuntimeError("TEST_DATABASE_URL must be a dedicated database whose name contains '_test'.")
+    raise RuntimeError(
+        "TEST_DATABASE_URL must be a dedicated database whose name contains '_test'."
+    )
 
 engine = create_engine(TEST_DATABASE_URL)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -75,7 +77,9 @@ def user_token_headers(client):
 
     data = response.json()
     assert "access_token" in data, data
-    return {"Authorization": f"Bearer {data['access_token']}"}, SimpleNamespace(id=data["id"])
+    return {"Authorization": f"Bearer {data['access_token']}"}, SimpleNamespace(
+        id=data["id"]
+    )
 
 
 @pytest.fixture

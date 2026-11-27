@@ -171,4 +171,3 @@ def test_create_expense_negative_amount(client, db_session):
     )
     # Pydantic validation should catch this
     assert res.status_code == 422
-

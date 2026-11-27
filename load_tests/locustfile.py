@@ -15,12 +15,18 @@ def register(client):
     email = f"locust_{uuid.uuid4().hex[:12]}@test.com"
     with client.post(
         "/api/users/register",
-        json={"email": email, "password": "Password123!", "display_name": "Locust User"},
+        json={
+            "email": email,
+            "password": "Password123!",
+            "display_name": "Locust User",
+        },
         name="/api/users/register",
         catch_response=True,
     ) as res:
         if res.status_code not in OK_STATUSES:
-            res.failure(f"register failed: {res.status_code} {getattr(res, 'error', '')!r}")
+            res.failure(
+                f"register failed: {res.status_code} {getattr(res, 'error', '')!r}"
+            )
             return None
         try:
             data = res.json()
@@ -107,7 +113,9 @@ class ExpenseUser(HttpUser):
         self.user_id = auth["user_id"]
 
         # Create personal group
-        self.group_id = create_group(self.client, self.headers, f"User {self.user_id} Group")
+        self.group_id = create_group(
+            self.client, self.headers, f"User {self.user_id} Group"
+        )
         if self.group_id is None:
             raise StopUser()
 
@@ -144,7 +152,7 @@ class ExpenseUser(HttpUser):
                         res.failure(f"Zero-sum invariant broken: net sum = {net_sum}")
                     else:
                         res.success()
-                except Exception as exc:
+                except (ValueError, TypeError, AttributeError) as exc:
                     res.failure(f"Malformed balances response: {exc}")
             else:
                 res.failure(f"Failed with status {res.status_code}")
@@ -205,7 +213,9 @@ class ExpenseUser(HttpUser):
                 second.failure(f"Replay returned {second.status_code}")
                 return
             if second.status_code != 200:
-                second.failure(f"Expected 200 on idempotent replay, got {second.status_code}")
+                second.failure(
+                    f"Expected 200 on idempotent replay, got {second.status_code}"
+                )
                 return
 
             first_id = safe_id(first) if first.status_code in OK_STATUSES else None
@@ -250,10 +260,12 @@ class ExpenseUser(HttpUser):
                     balances = res.json()
                     net_sum = sum(b.get("net_balance", 0) for b in balances)
                     if net_sum != 0:
-                        res.failure(f"Shared group zero-sum invariant broken: sum = {net_sum}")
+                        res.failure(
+                            f"Shared group zero-sum invariant broken: sum = {net_sum}"
+                        )
                     else:
                         res.success()
-                except Exception as exc:
+                except (ValueError, TypeError, AttributeError) as exc:
                     res.failure(f"Malformed shared balances response: {exc}")
             else:
                 res.failure(f"Shared balances failed with {res.status_code}")

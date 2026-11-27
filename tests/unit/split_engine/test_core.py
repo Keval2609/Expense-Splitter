@@ -21,7 +21,6 @@ def test_exact_split_negative():
         split(1000, SplitType.EXACT, {1: -100, 2: 1100})
 
 
-
 from app.split_engine.core import _split_by_weights
 
 
@@ -78,7 +77,6 @@ def test_shares_split():
 def test_shares_split_validation():
     with pytest.raises(ValueError, match="positive integer"):
         split(1000, SplitType.SHARES, {1: 0})
-
 
 
 def test_total_validation():

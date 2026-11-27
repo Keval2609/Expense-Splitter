@@ -71,7 +71,9 @@ def login(
 ):
     # Authenticate user
     # OAuth2 password flow expects 'username' in the form, but it could be the email.
-    user = db.query(User).filter(User.email == form_data.username.strip().lower()).first()
+    user = (
+        db.query(User).filter(User.email == form_data.username.strip().lower()).first()
+    )
 
     if not user or not verify_password(form_data.password, user.password_hash):
         raise HTTPException(
@@ -185,5 +187,3 @@ def get_my_transactions(
         .limit(limit)
     ).all()
     return [dict(row._mapping) for row in rows]
-
-

@@ -60,12 +60,40 @@ def test_group_authorization_matrix(client):
     expense_id = exp_res.json()["id"]
 
     # Outsider is blocked from all group-scoped endpoints
-    assert client.get(f"/api/groups/{group_id}", headers=outsider_headers).status_code == 403
-    assert client.get(f"/api/groups/{group_id}/expenses", headers=outsider_headers).status_code == 403
-    assert client.get(f"/api/groups/{group_id}/balances", headers=outsider_headers).status_code == 403
-    assert client.get(f"/api/groups/{group_id}/balances/pairwise", headers=outsider_headers).status_code == 403
-    assert client.get(f"/api/groups/{group_id}/settlements", headers=outsider_headers).status_code == 403
-    assert client.get(f"/api/groups/{group_id}/simplify", headers=outsider_headers).status_code == 403
+    assert (
+        client.get(f"/api/groups/{group_id}", headers=outsider_headers).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            f"/api/groups/{group_id}/expenses", headers=outsider_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            f"/api/groups/{group_id}/balances", headers=outsider_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            f"/api/groups/{group_id}/balances/pairwise", headers=outsider_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            f"/api/groups/{group_id}/settlements", headers=outsider_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            f"/api/groups/{group_id}/simplify", headers=outsider_headers
+        ).status_code
+        == 403
+    )
 
     assert (
         client.post(

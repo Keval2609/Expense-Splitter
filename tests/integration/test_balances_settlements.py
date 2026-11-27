@@ -99,10 +99,13 @@ def test_pairwise_balances_between_users(
     pairwise = res.json()
 
     # Member 2 owes Member 1: 1000 - 400 = 600
-    p1_2 = next(p for p in pairwise if p["user_id"] == member1 and p["other_user_id"] == member2)
+    p1_2 = next(
+        p for p in pairwise if p["user_id"] == member1 and p["other_user_id"] == member2
+    )
     assert p1_2["net_amount_minor"] == 600
 
     # Member 3 owes Member 1: 1000
-    p1_3 = next(p for p in pairwise if p["user_id"] == member1 and p["other_user_id"] == m3_id)
+    p1_3 = next(
+        p for p in pairwise if p["user_id"] == member1 and p["other_user_id"] == m3_id
+    )
     assert p1_3["net_amount_minor"] == 1000
-

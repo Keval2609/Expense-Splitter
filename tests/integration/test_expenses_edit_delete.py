@@ -137,8 +137,13 @@ def test_expense_edit_delete_non_member(
     expense_id = res.json()["id"]
 
     # Register and login a non-member
-    client.post("/api/users/register", json={"display_name": "Eve", "email": "eve@example.com", "password": "pass"})
-    eve_res = client.post("/api/users/login", data={"username": "eve@example.com", "password": "pass"})
+    client.post(
+        "/api/users/register",
+        json={"display_name": "Eve", "email": "eve@example.com", "password": "pass"},
+    )
+    eve_res = client.post(
+        "/api/users/login", data={"username": "eve@example.com", "password": "pass"}
+    )
     eve_token = eve_res.json()["access_token"]
     eve_headers = {"Authorization": f"Bearer {eve_token}"}
 

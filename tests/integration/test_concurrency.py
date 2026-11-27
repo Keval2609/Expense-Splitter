@@ -86,9 +86,7 @@ def test_concurrent_idempotency(concurrent_client, db_session):
     assert expenses_list.status_code == 200
     assert len(expenses_list.json()) == 1
 
-    bal_res = concurrent_client.get(
-        f"/api/groups/{group_id}/balances", headers=headers
-    )
+    bal_res = concurrent_client.get(f"/api/groups/{group_id}/balances", headers=headers)
     assert bal_res.status_code == 200
 
 

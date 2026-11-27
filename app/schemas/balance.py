@@ -9,5 +9,6 @@ class BalanceResponse(BaseModel):
 class PairwiseBalanceResponse(BaseModel):
     user_id: int
     other_user_id: int
-    net_amount_minor: int  # positive: other_user owes user; negative: user owes other_user
-
+    net_amount_minor: (
+        int  # positive: other_user owes user; negative: user owes other_user
+    )

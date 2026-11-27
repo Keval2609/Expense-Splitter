@@ -13,8 +13,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_jwt_secret(self):
-        if self.ENVIRONMENT not in ("development", "testing") and self.JWT_SECRET == "secret":
-            raise ValueError("Insecure default JWT_SECRET is not allowed outside development/testing environments.")
+        if (
+            self.ENVIRONMENT not in ("development", "testing")
+            and self.JWT_SECRET == "secret"
+        ):
+            raise ValueError(
+                "Insecure default JWT_SECRET is not allowed outside development/testing environments."
+            )
         return self
+
 
 settings = Settings()

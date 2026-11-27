@@ -8,8 +8,8 @@ Create Date: 2026-10-25
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
 
+from alembic import op
 
 revision: str = "8c9d0e1f2a3b"
 down_revision: str | Sequence[str] | None = "143f76acbbe8"
@@ -54,9 +54,7 @@ def downgrade() -> None:
     )
     op.drop_column("settlements", "request_hash")
 
-    op.drop_constraint(
-        "uq_expense_group_scope_idempotency", "expenses", type_="unique"
-    )
+    op.drop_constraint("uq_expense_group_scope_idempotency", "expenses", type_="unique")
     op.create_unique_constraint(
         "uq_expense_group_idempotency", "expenses", ["group_id", "idempotency_key"]
     )
