@@ -36,7 +36,7 @@ def validate_expense_membership_and_splits(
         split_amounts = split(
             expense_in.amount_minor, expense_in.split_type, expense_in.spec
         )
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
     participant_ids = list(split_amounts)

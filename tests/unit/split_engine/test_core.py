@@ -48,7 +48,7 @@ def test_equal_split():
 
 
 def test_equal_split_validation():
-    with pytest.raises(ValueError, match="at least 1"):
+    with pytest.raises(ValueError, match="non-empty list"):
         split(100, SplitType.EQUAL, [])
     with pytest.raises(ValueError, match="duplicate"):
         split(100, SplitType.EQUAL, [1, 1])
@@ -78,3 +78,57 @@ def test_shares_split():
 def test_shares_split_validation():
     with pytest.raises(ValueError, match="positive integer"):
         split(1000, SplitType.SHARES, {1: 0})
+
+
+
+def test_total_validation():
+    with pytest.raises(ValueError, match="cannot be negative"):
+        split(-1, SplitType.EQUAL, [1, 2])
+    with pytest.raises(TypeError, match="must be an integer"):
+        split(True, SplitType.EQUAL, [1, 2])
+    with pytest.raises(TypeError, match="must be an integer"):
+        split(10.5, SplitType.EQUAL, [1, 2])  # type: ignore[arg-type]
+
+
+def test_split_type_validation():
+    with pytest.raises(TypeError, match="must be a SplitType"):
+        split(100, "equal", [1, 2])  # type: ignore[arg-type]
+
+
+def test_spec_strict_int_validation():
+    with pytest.raises(TypeError, match="Split values must be integers"):
+        split(100, SplitType.EXACT, {1: 50.0, 2: 50})  # type: ignore[dict-item]
+    with pytest.raises(TypeError, match="Split values must be integers"):
+        split(100, SplitType.SHARES, {1: True, 2: 1})
+    with pytest.raises(TypeError, match="Participant IDs must be integers"):
+        split(100, SplitType.EQUAL, [1.0, 2])  # type: ignore[list-item]
+    with pytest.raises(TypeError, match="Participant IDs must be integers"):
+        split(100, SplitType.EQUAL, [True, 2])
+    with pytest.raises(TypeError, match="Participant IDs must be integers"):
+        split(100, SplitType.PERCENTAGE, {1.0: 10000})  # type: ignore[dict-item]
+
+
+@pytest.mark.parametrize(
+    "split_type, spec",
+    [
+        (SplitType.EQUAL, []),
+        (SplitType.EXACT, {}),
+        (SplitType.PERCENTAGE, {}),
+        (SplitType.SHARES, {}),
+    ],
+)
+def test_empty_spec_rejected(split_type, spec):
+    with pytest.raises(ValueError, match="non-empty"):
+        split(100, split_type, spec)
+
+
+def test_exact_split_no_aliasing():
+    spec = {1: 40, 2: 60}
+    result = split(100, SplitType.EXACT, spec)
+    result[1] = 999
+    assert spec == {1: 40, 2: 60}
+
+
+def test_split_by_weights_non_positive_total_weight():
+    with pytest.raises(ValueError, match="Total weight must be positive"):
+        _split_by_weights(0, {1: 0})
