@@ -7,9 +7,9 @@ from app.split_engine.types import SplitType
 
 class ExpenseCreate(BaseModel):
     payer_id: int
-    amount_minor: int = Field(..., gt=0)
+    amount_minor: int = Field(..., gt=0, le=1_000_000_000)
     split_type: SplitType
-    description: str
+    description: str = Field(..., min_length=1, max_length=500)
     # spec can be a dict (for exact, percentage, shares) or list (for equal)
     spec: dict[int, int] | list[int]
 

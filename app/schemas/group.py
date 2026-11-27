@@ -1,12 +1,18 @@
 from datetime import datetime
+from enum import Enum
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.user import UserResponse
 
 
+class GroupRole(str, Enum):
+    ADMIN = "admin"
+    MEMBER = "member"
+
+
 class GroupCreate(BaseModel):
-    name: str
+    name: str = Field(..., min_length=1, max_length=100)
 
 
 class GroupMemberResponse(BaseModel):
@@ -14,7 +20,7 @@ class GroupMemberResponse(BaseModel):
 
     group_id: int
     user_id: int
-    role: str
+    role: GroupRole
     joined_at: datetime
     # We might want to include the user details in a full response
     user: UserResponse | None = None
@@ -27,10 +33,10 @@ class GroupResponse(BaseModel):
     name: str
     created_by: int
     created_at: datetime
-    members: list[GroupMemberResponse] | None = []
+    members: list[GroupMemberResponse] = Field(default_factory=list)
 
 
 class GroupMemberAdd(BaseModel):
     user_id: int | None = None
     email: str | None = None
-    role: str = "member"
+    role: GroupRole = GroupRole.MEMBER

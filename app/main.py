@@ -1,4 +1,7 @@
-from fastapi import Depends, FastAPI
+import logging
+
+from fastapi import Depends, FastAPI, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -6,6 +9,8 @@ from sqlalchemy.orm import Session
 from app.api.endpoints import balances, expenses, groups, settlements, simplify, users
 from app.db import get_db
 from app.errors import SplitterError, api_error_handler
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Expense Splitter API")
 app.add_exception_handler(SplitterError, api_error_handler)
@@ -33,5 +38,9 @@ async def readiness_check(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
         return {"status": "ready"}
-    except SQLAlchemyError as exc:
-        return {"status": "unready", "detail": str(exc)}
+    except SQLAlchemyError:
+        logger.exception("Database readiness check failed")
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "unready"},
+        )

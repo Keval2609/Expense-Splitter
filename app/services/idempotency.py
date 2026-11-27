@@ -2,7 +2,9 @@ import hashlib
 import json
 from typing import Any, Protocol
 
-from fastapi import HTTPException, Response, status
+from fastapi import Response, status
+
+from app.errors import SplitterError
 
 
 class IdempotentRecord(Protocol):
@@ -24,9 +26,10 @@ def replay_or_conflict(
     if existing is None:
         return None
     if existing.request_hash != request_hash:
-        raise HTTPException(
+        raise SplitterError(
+            code="IDEMPOTENCY_KEY_REUSED",
+            message="IDEMPOTENCY_KEY_REUSED",
             status_code=status.HTTP_409_CONFLICT,
-            detail="IDEMPOTENCY_KEY_REUSED",
         )
 
     response.status_code = status.HTTP_200_OK

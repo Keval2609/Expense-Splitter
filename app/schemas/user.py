@@ -1,18 +1,24 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class UserCreate(BaseModel):
-    display_name: str
+    display_name: str = Field(..., min_length=1, max_length=100)
     email: EmailStr
-    password: str
+    password: str = Field(..., min_length=1, max_length=256)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
 
 
 class UserUpdate(BaseModel):
-    display_name: str | None = None
-    password: str | None = None
-
+    display_name: str | None = Field(default=None, min_length=1, max_length=100)
+    password: str | None = Field(default=None, min_length=1, max_length=256)
 
 
 class UserResponse(BaseModel):
@@ -41,4 +47,3 @@ class UserTransactionItem(BaseModel):
     amount_minor: int
     user_net_impact_minor: int
     created_at: datetime
-

@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import get_current_user, get_db
+from app.errors import SplitterError
 from app.models.group import Group, GroupMember
 from app.models.user import User
 from app.schemas.group import (
@@ -9,6 +10,7 @@ from app.schemas.group import (
     GroupMemberAdd,
     GroupMemberResponse,
     GroupResponse,
+    GroupRole,
 )
 
 router = APIRouter()
@@ -27,7 +29,7 @@ def create_group(
 
     # Add creator as admin member
     admin_member = GroupMember(
-        group_id=new_group.id, user_id=current_user.id, role="admin"
+        group_id=new_group.id, user_id=current_user.id, role=GroupRole.ADMIN.value
     )
     db.add(admin_member)
     db.commit()
@@ -73,8 +75,10 @@ def get_group(
     )
 
     if not member:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail="Not a member of this group"
+        raise SplitterError(
+            code="NOT_GROUP_MEMBER",
+            message="Not a member of this group",
+            status_code=status.HTTP_403_FORBIDDEN,
         )
 
     group = (
@@ -85,8 +89,10 @@ def get_group(
     )
 
     if not group:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Group not found"
+        raise SplitterError(
+            code="GROUP_NOT_FOUND",
+            message="Group not found",
+            status_code=status.HTTP_404_NOT_FOUND,
         )
 
     return group
@@ -109,35 +115,41 @@ def add_group_member(
         .filter(
             GroupMember.group_id == group_id,
             GroupMember.user_id == current_user.id,
-            GroupMember.role == "admin",
+            GroupMember.role == GroupRole.ADMIN.value,
         )
         .first()
     )
 
     if not admin_member:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail="Only admins can add members"
+        raise SplitterError(
+            code="GROUP_ADMIN_REQUIRED",
+            message="Only admins can add members",
+            status_code=status.HTTP_403_FORBIDDEN,
         )
 
     # Find user to add by user_id or email
     if member_in.user_id is not None:
         user_to_add = db.query(User).filter(User.id == member_in.user_id).first()
         if not user_to_add:
-            raise HTTPException(
+            raise SplitterError(
+                code="USER_NOT_FOUND",
+                message="User not found",
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="User not found",
             )
     elif member_in.email is not None:
-        user_to_add = db.query(User).filter(User.email == member_in.email).first()
+        normalized_email = member_in.email.strip().lower()
+        user_to_add = db.query(User).filter(User.email == normalized_email).first()
         if not user_to_add:
-            raise HTTPException(
+            raise SplitterError(
+                code="USER_NOT_FOUND",
+                message="User with this email not found",
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="User with this email not found",
             )
     else:
-        raise HTTPException(
+        raise SplitterError(
+            code="INVALID_MEMBER_REQUEST",
+            message="Provide user_id or email",
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Provide user_id or email",
         )
 
     # Check if already a member
@@ -148,12 +160,14 @@ def add_group_member(
     )
 
     if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="User is already a member"
+        raise SplitterError(
+            code="ALREADY_GROUP_MEMBER",
+            message="User is already a member",
+            status_code=status.HTTP_400_BAD_REQUEST,
         )
 
     new_member = GroupMember(
-        group_id=group_id, user_id=user_to_add.id, role=member_in.role
+        group_id=group_id, user_id=user_to_add.id, role=member_in.role.value
     )
     db.add(new_member)
     db.commit()

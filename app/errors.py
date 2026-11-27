@@ -24,6 +24,7 @@ async def api_error_handler(request: Request, exc: SplitterError) -> JSONRespons
         content={
             "code": exc.code,
             "message": exc.message,
+            "detail": exc.message,
             "details": exc.details,
         },
     )

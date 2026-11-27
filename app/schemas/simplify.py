@@ -9,4 +9,5 @@ class Transfer(BaseModel):
 
 class SimplifyResponse(BaseModel):
     method: str
+    optimal: bool
     transfers: list[Transfer]
