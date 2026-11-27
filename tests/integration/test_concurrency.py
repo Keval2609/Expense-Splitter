@@ -73,14 +73,74 @@ def test_concurrent_idempotency(concurrent_client, db_session):
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=20) as executor:
         futures = [executor.submit(make_request) for _ in range(20)]
-        for f in futures:
-            f.result()
+        responses = [f.result() for f in futures]
 
-    # Check the balances to verify exact invariants
-    expenses_res = concurrent_client.get(
+    status_codes = [r.status_code for r in responses]
+    assert status_codes.count(201) == 1
+    assert status_codes.count(200) == 19
+
+    # Check that only one expense row was persisted
+    expenses_list = concurrent_client.get(
+        f"/api/groups/{group_id}/expenses", headers=headers
+    )
+    assert expenses_list.status_code == 200
+    assert len(expenses_list.json()) == 1
+
+    bal_res = concurrent_client.get(
         f"/api/groups/{group_id}/balances", headers=headers
     )
-    assert expenses_res.status_code == 200
+    assert bal_res.status_code == 200
+
+
+def test_concurrent_idempotency_different_payload_conflict(concurrent_client):
+    user = assert_registered(
+        concurrent_client.post(
+            "/api/users/register",
+            json={
+                "email": f"conflict_{uuid.uuid4()}@test.com",
+                "password": "pass",
+                "display_name": "Conflict User",
+            },
+        )
+    )
+    token = user["access_token"]
+    user_id = user["id"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    group_res = concurrent_client.post(
+        "/api/groups", json={"name": "Conflict Group"}, headers=headers
+    )
+    group_id = group_res.json()["id"]
+
+    idempotency_key = str(uuid.uuid4())
+    req_headers = {**headers, "Idempotency-Key": idempotency_key}
+
+    def post_with_amount(amount: int):
+        payload = {
+            "payer_id": user_id,
+            "amount_minor": amount,
+            "split_type": "equal",
+            "description": f"Amount {amount}",
+            "spec": [user_id],
+        }
+        return concurrent_client.post(
+            f"/api/groups/{group_id}/expenses", json=payload, headers=req_headers
+        )
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        f1 = executor.submit(post_with_amount, 1000)
+        f2 = executor.submit(post_with_amount, 2000)
+        responses = [f1.result(), f2.result()]
+
+    codes = sorted(r.status_code for r in responses)
+    assert codes == [201, 409]
+    conflict_res = next(r for r in responses if r.status_code == 409)
+    assert conflict_res.json()["code"] == "IDEMPOTENCY_KEY_REUSED"
+
+    expenses_list = concurrent_client.get(
+        f"/api/groups/{group_id}/expenses", headers=headers
+    )
+    assert len(expenses_list.json()) == 1
 
 
 def test_concurrent_expenses(concurrent_client):

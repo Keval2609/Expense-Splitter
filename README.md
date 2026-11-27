@@ -1,6 +1,6 @@
 # Expense Splitter API
 
-Expense Splitter is a robust RESTful API designed to manage shared expenses, track group balances, and settle debts efficiently. Similar to popular apps like Splitwise, it allows users to create groups, log expenses with various split rules, and calculates the optimal way to settle outstanding debts using an advanced debt simplification algorithm.
+Expense Splitter is a robust RESTful API designed to manage shared expenses, track group balances, and settle debts efficiently. Similar to popular apps like Splitwise, it allows users to create groups, log expenses with various split rules, and simplify outstanding debts using an exact minimum-transfer solver for small groups (`<= 16` non-zero balances) and a greedy solver for larger groups (`> 16` non-zero balances).
 
 ## Table of Contents
 
@@ -23,7 +23,7 @@ Expense Splitter is a robust RESTful API designed to manage shared expenses, tra
 - **Expense Tracking:** Log expenses with exact or equal splits. Includes full support for idempotency to prevent duplicate charges.
 - **Settlement Tracking:** Record payments between users to settle debts.
 - **Concurrency Safe:** Built-in race condition handling via nested database transactions ensuring balance integrity.
-- **Debt Simplification:** Advanced graph-based algorithm to minimize the total number of transactions needed to settle a group's debts.
+- **Debt Simplification:** Uses an exact minimum-transfer solver (`O(3^n)` subset DP) for `<= 16` non-zero balances and a deterministic greedy solver (`O(n log n)`) for `> 16` non-zero balances, exposing `optimal: true | false` in the API response.
 
 ## Tech Stack
 
