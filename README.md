@@ -148,6 +148,8 @@ Open your browser and navigate to:
 | Balances | `GET` | `/api/groups/{group_id}/balances/pairwise` |
 | Simplify | `GET` | `/api/groups/{group_id}/simplify` |
 
+Request validation returns **422** when a member request supplies neither or both of `user_id` and `email`. Supply exactly one selector. Expense creation and editing also return **422** when `spec` has the wrong shape: `equal` requires a list of participant IDs; `exact`, `percentage`, and `shares` require an object mapping participant IDs to values. Split totals and group membership remain validated by the expense service.
+
 ### Typical Flow
 
 1. Register/login and store the JWT access token.

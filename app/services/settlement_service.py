@@ -74,7 +74,7 @@ def create_group_settlement(
     existing = _get_idempotent_settlement(db, group_id, user_id, idempotency_key)
     replay = replay_or_conflict(existing, request_hash, response)
     if replay is not None:
-        return replay  # type: ignore[return-value]
+        return replay
 
     new_settlement = Settlement(
         group_id=group_id,
@@ -94,7 +94,7 @@ def create_group_settlement(
         existing = _get_idempotent_settlement(db, group_id, user_id, idempotency_key)
         replay = replay_or_conflict(existing, request_hash, response)
         if replay is not None:
-            return replay  # type: ignore[return-value]
+            return replay
         raise
 
     return new_settlement

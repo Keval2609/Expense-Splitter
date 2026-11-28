@@ -4,6 +4,12 @@ from sqlalchemy.orm import Session, joinedload
 from app.models.expense import Expense, ExpenseSplit
 from app.models.group import GroupMember
 from app.models.settlement import Settlement
+from app.services.pairwise import (
+    PairwiseBalance,
+    PairwiseExpense,
+    PairwiseSettlement,
+    calculate_pairwise_balances,
+)
 
 
 def compute_group_balances(db: Session, group_id: int) -> dict[int, int]:
@@ -58,57 +64,40 @@ def compute_group_balances(db: Session, group_id: int) -> dict[int, int]:
 
 def compute_pairwise_balances(
     db: Session, group_id: int, user_id: int | None = None
-) -> list[dict]:
+) -> list[PairwiseBalance]:
     """
     Computes direct bilateral debts between members:
     net_amount_minor > 0 means other_user owes user
     net_amount_minor < 0 means user owes other_user
     """
-    from collections import defaultdict
-
     all_members = (
         db.query(GroupMember.user_id).filter(GroupMember.group_id == group_id).all()
     )
-    member_ids = [m.user_id for m in all_members]
-
-    pair_debts = defaultdict(int)
-
-    # 1. Tally expense splits
+    member_ids = [member.user_id for member in all_members]
     expenses = (
         db.query(Expense)
         .options(joinedload(Expense.splits))
         .filter(Expense.group_id == group_id)
         .all()
     )
-    for exp in expenses:
-        sign = 1 if exp.kind == "expense" else -1
-        payer = exp.payer_id
-        for split in exp.splits:
-            participant = split.user_id
-            if participant != payer:
-                share = split.share_minor * sign
-                pair_debts[(payer, participant)] += share
-                pair_debts[(participant, payer)] -= share
-
-    # 2. Tally settlements
     settlements = db.query(Settlement).filter(Settlement.group_id == group_id).all()
-    for st in settlements:
-        from_u = st.from_user
-        to_u = st.to_user
-        amt = st.amount_minor
-        pair_debts[(from_u, to_u)] += amt
-        pair_debts[(to_u, from_u)] -= amt
-
-    result = []
-    target_users = [user_id] if user_id is not None else member_ids
-    for u1 in target_users:
-        for u2 in member_ids:
-            if u1 != u2:
-                result.append(
-                    {
-                        "user_id": u1,
-                        "other_user_id": u2,
-                        "net_amount_minor": pair_debts[(u1, u2)],
-                    }
-                )
-    return result
+    return calculate_pairwise_balances(
+        member_ids,
+        (
+            PairwiseExpense(
+                payer_id=expense.payer_id,
+                kind=expense.kind,
+                shares={share.user_id: share.share_minor for share in expense.splits},
+            )
+            for expense in expenses
+        ),
+        (
+            PairwiseSettlement(
+                from_user=settlement.from_user,
+                to_user=settlement.to_user,
+                amount_minor=settlement.amount_minor,
+            )
+            for settlement in settlements
+        ),
+        user_id,
+    )

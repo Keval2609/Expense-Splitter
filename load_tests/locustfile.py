@@ -103,6 +103,21 @@ def expense_payload(payer_id, participant_ids=None):
     }
 
 
+def balance_total(balances):
+    if not isinstance(balances, list):
+        raise TypeError("Balances must be a list")
+    total = 0
+    for balance in balances:
+        if not isinstance(balance, dict):
+            raise TypeError("Each balance must be an object")
+        if type(balance.get("user_id")) is not int:
+            raise ValueError("Each balance must contain an integer user_id")
+        if type(balance.get("net_balance")) is not int:
+            raise ValueError("Each balance must contain an integer net_balance")
+        total += balance["net_balance"]
+    return total
+
+
 class ExpenseUser(HttpUser):
     wait_time = between(1, 3)
 
@@ -148,7 +163,7 @@ class ExpenseUser(HttpUser):
             if res.status_code == 200:
                 try:
                     balances = res.json()
-                    net_sum = sum(b.get("net_balance", 0) for b in balances)
+                    net_sum = balance_total(balances)
                     if net_sum != 0:
                         res.failure(f"Zero-sum invariant broken: net sum = {net_sum}")
                     else:
@@ -265,7 +280,7 @@ class ExpenseUser(HttpUser):
             if res.status_code == 200:
                 try:
                     balances = res.json()
-                    net_sum = sum(b.get("net_balance", 0) for b in balances)
+                    net_sum = balance_total(balances)
                     if net_sum != 0:
                         res.failure(
                             f"Shared group zero-sum invariant broken: sum = {net_sum}"

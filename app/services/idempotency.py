@@ -1,6 +1,6 @@
 import hashlib
 import json
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 from fastapi import Response, status
 
@@ -11,6 +11,9 @@ class IdempotentRecord(Protocol):
     request_hash: str | None
 
 
+RecordT = TypeVar("RecordT", bound=IdempotentRecord)
+
+
 def fingerprint(payload: Any) -> str:
     canonical_payload = json.dumps(
         payload, default=str, separators=(",", ":"), sort_keys=True
@@ -19,10 +22,10 @@ def fingerprint(payload: Any) -> str:
 
 
 def replay_or_conflict(
-    existing: IdempotentRecord | None,
+    existing: RecordT | None,
     request_hash: str,
     response: Response,
-) -> IdempotentRecord | None:
+) -> RecordT | None:
     if existing is None:
         return None
     if existing.request_hash != request_hash:

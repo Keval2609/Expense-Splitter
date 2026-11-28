@@ -1,7 +1,8 @@
 from datetime import datetime
 from enum import Enum
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.user import UserResponse
 
@@ -40,3 +41,9 @@ class GroupMemberAdd(BaseModel):
     user_id: int | None = None
     email: str | None = None
     role: GroupRole = GroupRole.MEMBER
+
+    @model_validator(mode="after")
+    def require_one_selector(self) -> Self:
+        if (self.user_id is None) == (self.email is None):
+            raise ValueError("Provide exactly one of user_id or email")
+        return self

@@ -164,7 +164,7 @@ def create_group_expense(
     existing = _get_idempotent_expense(db, group_id, "create_expense", idempotency_key)
     replay = replay_or_conflict(existing, request_hash, response)
     if replay is not None:
-        return replay  # type: ignore[return-value]
+        return replay
 
     new_expense = Expense(
         group_id=group_id,
@@ -189,7 +189,7 @@ def create_group_expense(
         )
         replay = replay_or_conflict(existing, request_hash, response)
         if replay is not None:
-            return replay  # type: ignore[return-value]
+            return replay
         raise
 
     add_splits(db, new_expense.id, split_amounts)
@@ -277,7 +277,7 @@ def edit_group_expense(
     existing_new = _get_idempotent_expense(db, group_id, scope, idempotency_key)
     replay = replay_or_conflict(existing_new, request_hash, response)
     if replay is not None:
-        return replay  # type: ignore[return-value]
+        return replay
 
     if db.query(Expense).filter(Expense.reverses_id == expense_id).first():
         raise SplitterError(
@@ -310,7 +310,7 @@ def edit_group_expense(
         existing_new = _get_idempotent_expense(db, group_id, scope, idempotency_key)
         replay = replay_or_conflict(existing_new, request_hash, response)
         if replay is not None:
-            return replay  # type: ignore[return-value]
+            return replay
         raise SplitterError(
             code="EXPENSE_ALREADY_REVERSED",
             message="ALREADY_REVERSED or Conflict",

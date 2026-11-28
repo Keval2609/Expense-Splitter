@@ -129,26 +129,16 @@ def add_group_member(
     # Find user to add by user_id or email
     if member_in.user_id is not None:
         user_to_add = db.query(User).filter(User.id == member_in.user_id).first()
-        if not user_to_add:
-            raise SplitterError(
-                code="USER_NOT_FOUND",
-                message="User not found",
-                status_code=status.HTTP_404_NOT_FOUND,
-            )
-    elif member_in.email is not None:
+        not_found_message = "User not found"
+    else:
         normalized_email = member_in.email.strip().lower()
         user_to_add = db.query(User).filter(User.email == normalized_email).first()
-        if not user_to_add:
-            raise SplitterError(
-                code="USER_NOT_FOUND",
-                message="User with this email not found",
-                status_code=status.HTTP_404_NOT_FOUND,
-            )
-    else:
+        not_found_message = "User with this email not found"
+    if user_to_add is None:
         raise SplitterError(
-            code="INVALID_MEMBER_REQUEST",
-            message="Provide user_id or email",
-            status_code=status.HTTP_400_BAD_REQUEST,
+            code="USER_NOT_FOUND",
+            message=not_found_message,
+            status_code=status.HTTP_404_NOT_FOUND,
         )
 
     # Check if already a member

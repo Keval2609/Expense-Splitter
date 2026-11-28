@@ -1,6 +1,7 @@
 from datetime import datetime
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.split_engine.types import SplitType
 
@@ -12,6 +13,18 @@ class ExpenseCreate(BaseModel):
     description: str = Field(..., min_length=1, max_length=500)
     # spec can be a dict (for exact, percentage, shares) or list (for equal)
     spec: dict[int, int] | list[int]
+
+    @model_validator(mode="after")
+    def validate_spec_shape(self) -> Self:
+        if self.split_type == SplitType.EQUAL:
+            if not isinstance(self.spec, list):
+                raise ValueError("Equal split requires a list of participant IDs")
+            return self
+        if not isinstance(self.spec, dict):
+            raise ValueError(  # noqa: TRY004 - Pydantic requires ValueError for a 422 response.
+                "Exact, percentage, and shares splits require a dictionary"
+            )
+        return self
 
 
 class ExpenseSplitResponse(BaseModel):
