@@ -1,11 +1,13 @@
 import concurrent.futures
 import uuid
+from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.db import get_db
 from app.main import app
+from app.models.user import User
 from tests.conftest import TestingSessionLocal
 
 
@@ -32,6 +34,32 @@ def assert_registered(response):
     assert "access_token" in data, data
     assert "id" in data, data
     return data
+
+
+def test_concurrent_duplicate_registration(concurrent_client, db_session, monkeypatch):
+    from app.api.endpoints import users
+
+    registrations_ready = Barrier(2)
+    original_hash_password = users.hash_password
+
+    def hash_after_both_prechecks(password):
+        registrations_ready.wait(timeout=10)
+        return original_hash_password(password)
+
+    monkeypatch.setattr(users, "hash_password", hash_after_both_prechecks)
+    email = f"registration_{uuid.uuid4().hex}@example.com"
+    payload = {"email": email, "display_name": "Concurrent user", "password": "pass"}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(concurrent_client.post, "/api/users/register", json=payload)
+            for _ in range(2)
+        ]
+        responses = [future.result() for future in futures]
+
+    assert sorted(response.status_code for response in responses) == [201, 400]
+    duplicate = next(response for response in responses if response.status_code == 400)
+    assert duplicate.json()["detail"] == "User with this email already exists"
+    assert db_session.query(User).filter(User.email == email).count() == 1
 
 
 def test_concurrent_idempotency(concurrent_client, db_session):

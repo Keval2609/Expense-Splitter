@@ -1,4 +1,30 @@
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.exc import IntegrityError
+
+from app.models.user import User
+
+
+def test_registration_preserves_unrelated_integrity_error(client, db_session):
+    def invalidate_password_hash(mapper, connection, user):
+        user.password_hash = None
+
+    event.listen(User, "before_insert", invalidate_password_hash)
+    try:
+        with pytest.raises(IntegrityError):
+            client.post(
+                "/api/users/register",
+                json={
+                    "email": "invalid-insert@example.com",
+                    "display_name": "Invalid insert",
+                    "password": "password123",
+                },
+            )
+    finally:
+        event.remove(User, "before_insert", invalidate_password_hash)
+        db_session.rollback()
+    assert db_session.query(User).count() == 0
 
 
 def test_register_user(client: TestClient):

@@ -84,9 +84,10 @@ def join_shared_group(client, user_id):
 
 def safe_id(response):
     try:
-        return response.json().get("id")
+        expense_id = response.json().get("id")
     except (ValueError, AttributeError):
         return None
+    return expense_id if type(expense_id) is int and expense_id > 0 else None
 
 
 def expense_payload(payer_id, participant_ids=None):
@@ -218,9 +219,15 @@ class ExpenseUser(HttpUser):
                 )
                 return
 
-            first_id = safe_id(first) if first.status_code in OK_STATUSES else None
-            second_id = safe_id(second) if second.status_code in OK_STATUSES else None
-            if first_id is not None and second_id is not None and first_id != second_id:
+            if first.status_code not in OK_STATUSES:
+                second.failure(f"Initial expense request failed: {first.status_code}")
+                return
+            first_id = safe_id(first)
+            second_id = safe_id(second)
+            if first_id is None or second_id is None:
+                second.failure("Initial or replay response has no valid expense ID")
+                return
+            if first_id != second_id:
                 second.failure("Replayed Idempotency-Key created a second expense!")
                 return
             second.success()
