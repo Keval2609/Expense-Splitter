@@ -1,4 +1,9 @@
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.exc import IntegrityError
+
+from app.models.group import Group, GroupMember
 
 
 def get_auth_token(client: TestClient, idx: int = 1):
@@ -33,6 +38,30 @@ def test_create_group(client: TestClient):
     assert "id" in data
     assert len(data["members"]) == 1
     assert data["members"][0]["role"] == "admin"
+
+
+def test_create_group_rolls_back_when_admin_insert_fails(
+    client: TestClient, db_session
+):
+    token = get_auth_token(client, 7)
+
+    def invalidate_admin_role(mapper, connection, member):
+        member.role = None
+
+    event.listen(GroupMember, "before_insert", invalidate_admin_role)
+    try:
+        with pytest.raises(IntegrityError):
+            client.post(
+                "/api/groups",
+                json={"name": "Failed group"},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+    finally:
+        event.remove(GroupMember, "before_insert", invalidate_admin_role)
+        db_session.rollback()
+
+    assert db_session.query(Group).count() == 0
+    assert db_session.query(GroupMember).count() == 0
 
 
 def test_add_group_member(client: TestClient):

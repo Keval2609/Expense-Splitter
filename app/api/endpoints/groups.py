@@ -24,8 +24,7 @@ def create_group(
 ):
     new_group = Group(name=group_in.name, created_by=current_user.id)
     db.add(new_group)
-    db.commit()
-    db.refresh(new_group)
+    db.flush()
 
     # Add creator as admin member
     admin_member = GroupMember(
