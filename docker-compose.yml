@@ -8,6 +8,11 @@ services:
     environment:
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/expense_splitter
       - JWT_SECRET=test_secret
+      - AUTH_LOGIN_IP_LIMIT=${AUTH_LOGIN_IP_LIMIT:-20}
+      - AUTH_LOGIN_IDENTITY_LIMIT=${AUTH_LOGIN_IDENTITY_LIMIT:-5}
+      - AUTH_LOGIN_ACCOUNT_LIMIT=${AUTH_LOGIN_ACCOUNT_LIMIT:-15}
+      - AUTH_REGISTER_IP_LIMIT=${AUTH_REGISTER_IP_LIMIT:-3}
+      - AUTH_RATE_LIMIT_MAX_KEYS=${AUTH_RATE_LIMIT_MAX_KEYS:-10000}
     depends_on:
       db:
         condition: service_healthy

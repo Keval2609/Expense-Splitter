@@ -24,7 +24,6 @@ coverage.xml
 *.swp
 .agents/
 docs/
-.codebase-memory/
 *.db
 
 .DS_Store

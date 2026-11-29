@@ -13,6 +13,7 @@ from alembic import command
 from app.config import settings
 from app.db import get_db
 from app.main import app
+from app.services.rate_limit import SlidingWindowLimiter
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or settings.TEST_DATABASE_URL
 if not TEST_DATABASE_URL:
@@ -52,15 +53,26 @@ def db_session(db_engine: Engine) -> Session:
         truncate_database(db_engine)
 
 
+@pytest.fixture(autouse=True)
+def isolated_auth_limiter(monkeypatch):
+    monkeypatch.setattr(
+        app.state,
+        "auth_limiter",
+        SlidingWindowLimiter(settings.AUTH_RATE_LIMIT_MAX_KEYS),
+    )
+
+
 @pytest.fixture(scope="function")
 def client(db_session: Session):
     def override_get_db():
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.clear()
 
 
 @pytest.fixture

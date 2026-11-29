@@ -23,6 +23,14 @@ The backend runs on an Ubuntu AWS EC2 server in Sydney (`ap-southeast-2`), with 
 
 Use the hosted Swagger UI at `/docs` to register, log in, authorize with your JWT, and try the group and expense endpoints. `/health` checks that the API is running, while `/ready` checks database access.
 
+## Authentication limits
+
+Login permits 20 attempts per IP per rolling minute, with a maximum of 5 for the same IP/email pair and 15 per email across all IPs. Registration permits 3 attempts per IP per rolling hour. Successful and failed attempts both count; duplicate registrations count too. Configure these limits through `AUTH_LOGIN_IP_LIMIT`, `AUTH_LOGIN_IDENTITY_LIMIT` (IP/email pair), `AUTH_LOGIN_ACCOUNT_LIMIT` (email only), and `AUTH_REGISTER_IP_LIMIT` in `.env`.
+
+Exhausted quotas return `429` with `{"detail":"Too many requests"}` and a `Retry-After` header in seconds. The limiter keeps at most `AUTH_RATE_LIMIT_MAX_KEYS` active buckets (default 10,000). At capacity, requests needing new buckets return `503` with `{"detail":"Authentication temporarily unavailable"}` and `Retry-After: 1`; live quotas are not evicted. Health checks and authenticated endpoints remain available.
+
+Use one API worker: counters are process-local and reset on restart. Add a shared limiter backend before using multiple workers or replicas. Users behind the same public IP share quotas; tune limits if needed. The email-only limit bounds attempts from rotating IPs, but an attacker can exhaust a victim's quota and temporarily block their login. This limits password work; it does not protect against volumetric attacks or oversized request bodies. Trust forwarded client addresses only from your reverse proxy, as described in the deployment guide.
+
 ## Quick start
 
 Install [Python 3.11+](https://www.python.org/downloads/), [uv](https://docs.astral.sh/uv/), Git, and Docker with Compose. Run these commands in Bash; in PowerShell, use `Copy-Item .env.example .env` for the copy step.
@@ -72,9 +80,8 @@ Tests migrate and clear the test database. Its URL must differ from `DATABASE_UR
 
 ## Deployment
 
-The EC2 deployment uses a separate production Compose configuration. Follow the [AWS deployment guide](doc/AWS_DEPLOYMENT_GUIDE.md) for setup, version updates, backups, migrations, and recovery. Automatic deployment through GitHub Actions is not configured yet.
+The EC2 deployment uses a separate production Compose configuration. Automatic deployment through GitHub Actions is not configured yet.
 
 ## Documentation
 
 - [Technical guide](doc/TECHNICAL_GUIDE.md): API behavior, split rules, architecture, schema, configuration, tests, and troubleshooting.
-- [AWS deployment guide](doc/AWS_DEPLOYMENT_GUIDE.md): production setup and operations.

@@ -7,12 +7,15 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import balances, expenses, groups, settlements, simplify, users
+from app.config import settings
 from app.db import get_db
 from app.errors import SplitterError, api_error_handler
+from app.services.rate_limit import SlidingWindowLimiter
 
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Expense Splitter API")
+app.state.auth_limiter = SlidingWindowLimiter(settings.AUTH_RATE_LIMIT_MAX_KEYS)
 app.add_exception_handler(SplitterError, api_error_handler)
 
 app.include_router(users.router, prefix="/api/users", tags=["users"])

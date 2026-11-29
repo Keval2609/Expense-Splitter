@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
+from app.api.rate_limit import limit_login, limit_registration
 from app.config import settings
 from app.models.expense import Expense, ExpenseSplit
 from app.models.settlement import Settlement
@@ -28,6 +29,11 @@ router = APIRouter()
     "/register",
     response_model=UserRegistrationResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_registration)],
+    responses={
+        429: {"description": "Too many requests"},
+        503: {"description": "Authentication temporarily unavailable"},
+    },
 )
 def register(user_in: UserCreate, db: Session = Depends(get_db)):
     # Check if email exists
@@ -75,7 +81,15 @@ def register(user_in: UserCreate, db: Session = Depends(get_db)):
     }
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(limit_login)],
+    responses={
+        429: {"description": "Too many requests"},
+        503: {"description": "Authentication temporarily unavailable"},
+    },
+)
 def login(
     form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)
 ):
